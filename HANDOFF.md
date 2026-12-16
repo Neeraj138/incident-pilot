@@ -1,0 +1,26 @@
+# AI SRE worksheet handoff
+
+Read the separately supplied worksheet and [Layer 1 PRD and conversation log](layer-1.md) first. All 22 Layer 1 questions are answered. The solo review is complete. For each layer, record differences between the project lead and ChatGPT that changed a decision, how they were resolved and any corrections. No separate Claude review is planned. [Layer 2](layer-2.md) covers one engineering organization and one cloud-hosted Python web application. All 23 questions are answered. Neeraj138 currently owns all open decisions in section 2.7. Resume with **Layer 3, Q3.1 on page 11**.
+
+## Required reference scenario · Page 4, section D
+
+- An organization operates a Python web application.
+- An engineer deploys a new version.
+- The deployment changes a configuration value.
+- The application starts returning HTTP 500 errors.
+- The monitoring system detects the incident.
+
+Keep every later artifact consistent with this sequence. Payments were only a discussion example. Do not assume the exact setting or cause without evidence.
+
+## Decisions to carry forward
+
+- Monitor one service. Deploy the AI SRE as one application with internal modules. Provisional monthly infrastructure cap USD 50, alert at USD 40, model API costs separate. Per-incident model budget unknown pending benchmarks and expected volume. Skip Kubernetes for now. Run up to two concurrent incident investigations for that same single service and queue the rest. Allow 30 minutes per investigation after it starts, then hand off unresolved work. Data volume is unknown. Validate before choosing a database. Workload remains unknown until defined and tested. CLI and HTTP API first, with an optional chat-style activity view. Use only synthetic incidents and evidence. Fail over to an approved backup provider or hand off if both fail. Use a hosted model without managing GPUs and collect reviewed traces for evaluation. Existing monitoring alerts trigger investigation. Update the ticket, correlate logs with recent changes and consult procedures and past incidents. Cite sources, flag missing evidence and preserve earlier conclusions in a chronological history.
+- Investigation is read-only, including Git history, CI/CD records and release logs. Ticket updates have separate permissions. Humans approve and perform fixes in disposable Docker containers in dev or staging. Verify recovery by repeating the failed request and checking error rates.
+
+## How we work
+
+The user is working solo. Keep it short, casual and in simple English. Ask **one worksheet question at a time, word for word**. When relevant, add a brief reference scenario reminder separately from the exact question. Wait for their answer, share your take, then record the decision, assumptions and open questions with owners in the layer’s log and artifact. Check each artifact against page 4 and its required inputs before moving on.
+
+## Git workflow
+
+Save each answer as we go. Commit the relevant files locally after each completed worksheet section and make a milestone commit after each layer’s acceptance review. Check the staged changes and verify the commit. Leave unrelated edits alone.
