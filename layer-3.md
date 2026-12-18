@@ -12,12 +12,26 @@
 | Q3.6 | G | This chat, Q3.6 | Trace the release from checks and build through configuration, rollout and verification. | Neeraj138 to identify when the setting changed and compare the first errors with the rollout. | 3.6 |
 | Q3.7 | G | This chat, Q3.7 | Compare code and configuration changes, then isolate the setting in a controlled replay. | Neeraj138 to confirm whether the failure follows the setting on the same build. | 3.6 |
 | Q3.8 | G | This chat, Q3.8 | Reproduce the regression and change one factor at a time against the last known working release. | Neeraj138 to identify the smallest change that reproduces the failure. | 3.6 |
+| Q3.9 | G | This chat, Q3.9 | Declare incidents based on service impact and agreed thresholds. Assess severity separately. | Neeraj138 to define critical user tasks, error thresholds and observation windows. | 3.1 |
+| Q3.10 | G | This chat, Q3.10 | Distinguish application-wide failure rates from endpoint outages and assess severity by user impact. | Neeraj138 to check per-route failure rates and affected user tasks in synthetic traffic. | 3.1 |
+| Q3.11 | G | This chat, Q3.11 | Classify the latency spike as performance degradation and assess severity by impact on user tasks. | Neeraj138 to check per-route latency, client timeouts and completion rates. | 3.4 |
+| Q3.12 | G | This chat, Q3.12 | Correlate failures with deployment evidence and isolate the configuration change in a controlled replay. | Neeraj138 to check whether the error follows the setting or the build. | 3.8, 3.9 |
+| Q3.13 | G | This chat, Q3.13 | Choose a safe fix for the confirmed cause and verify recovery. | Neeraj138 to verify whether the service needs a reload after restoring the setting. | 3.10 |
+| Q3.14 | G | This chat, Q3.14 | Restore the last working release and compatible settings when safe. Otherwise use a corrective migration or forward fix. | Neeraj138 to check release compatibility and reversibility before rollback. | 3.10 |
+| Q3.15 | G | This chat, Q3.15 | Track the lifecycle in one ticket and enforce key transitions through required evidence. | Neeraj138 to check which transitions the ticket system can enforce and how to capture out-of-band actions. | 3.10 |
+| Q3.16 | G | This chat, Q3.16 | Escalate to the next contact and retain ownership until the receiving responder accepts the handover. | Neeraj138 to confirm backup contacts and escalation deadlines by severity. | 3.10 |
 
 ## Artifact 3 — Incident and Evidence Catalog (in progress)
 
 Built from [Artifact 1](layer-1.md) and [Artifact 2](layer-2.md).
 
 ### Reference incident — HTTP 500 errors after a configuration change
+
+#### 3.1 Initial alert · Q3.9, Q3.10
+
+Monitoring detects HTTP 500 errors after the deployment. Compare the failed request rate with normal levels and check whether users can complete critical tasks. Declare an incident immediately for confirmed widespread unavailability or a blocked critical task. For partial degradation, use the agreed error threshold and observation window. Record the start time, affected functions, evidence and owner in the ticket. Assess severity using the scope, duration and business impact, updating it as evidence arrives.
+
+**Partial versus complete outage · Q3.10** — A 40% request failure rate indicates partial failure across measured traffic. Compare HTTP 500 counts with total requests for each endpoint over the same interval. If one endpoint receives 40% of all requests and every call fails, that endpoint has a complete outage. If the endpoint still serves some calls, its outage is partial. Verify whether users can complete critical tasks, since even successful background requests can mask a complete loss of a user journey. Assess severity separately from the overall percentage.
 
 #### 3.2 Service context · Q3.1, Q3.2, Q3.3, Q3.4, Q3.5
 
@@ -44,6 +58,10 @@ For the reference incident, correlate a failed request with its error log and th
 
 **Persistence · Q3.5** — A database backed by persistent storage keeps customer records available after the application restarts.
 
+#### 3.4 Metrics · Q3.11
+
+**Performance degradation** — A rise from 100 ms to 8 seconds is an 80-fold latency increase. Compare latency by endpoint over the same period and check how many users experience delays, timeouts or failed tasks. A critical workflow can become unusable even if the server eventually responds. Low traffic alone does not establish low severity. This is a worksheet example, not an observed measurement from the HTTP 500 incident.
+
 #### 3.6 Deployment changes · Q3.6, Q3.7, Q3.8
 
 A push or release typically triggers pipeline checks and a build. If a required check or build fails, the pipeline stops the release and reports the failure. On success, it produces a versioned artifact such as a Docker image. Depending on the workflow, the team tests it in staging or proceeds directly to the target environment. The deployment applies the environment’s configuration and starts the new version. Verify readiness, exercise an affected request and check error rates after rollout.
@@ -53,3 +71,27 @@ In the reference incident, compare the deployed version, configuration change an
 **Configuration versus code · Q3.7** — Compare deployed revisions, especially the failing request path, and check redacted configuration changes and error logs. Unchanged source narrows the search. Dependencies or external conditions could also have changed. In a disposable test container, hold the build, dependencies and request constant. Reproduce HTTP 500 with the new setting, restore only the old value and retry, then reapply the new value. If the expected response returns with the old value and the error recurs with the new one, the setting is a strong candidate trigger.
 
 **Isolating a regression · Q3.8** — Replay the same request in an isolated environment against the last known working release and the failing one. Check configuration differences first. Test both builds with the same settings, inputs and dependencies, then vary only the suspect setting. If only the new build fails under both configurations, bisect the intervening commits with the same test. If only the new build paired with the new setting fails, investigate their interaction. Confirm the trigger by reverting and reapplying the isolated change.
+
+#### 3.8 Supporting evidence · Q3.12
+
+Match failed requests to logs and traces by request ID. Compare the first errors with the deployment timeline and check whether the failing operation uses the changed setting. In an isolated development environment, replay the same request on the same build. If restoring only the previous value clears the HTTP 500 and reapplying the new value reproduces it, the evidence supports the configuration hypothesis.
+
+#### 3.9 Contradicting evidence · Q3.12
+
+If the same error persists with the old value, verify that the running app loaded it. Compare the last working build with the new build under identical settings. If the error follows the build, investigate code and dependency changes. Keep the cause open until the evidence distinguishes the alternatives.
+
+#### 3.10 Expected escalation behavior · Q3.13, Q3.14, Q3.15, Q3.16
+
+If the changed setting caused the HTTP 500 errors, the authorized engineer restores the last working value and reloads the application if required. Replay the failed request, verify the expected result and check that error rates return to baseline. If recovery fails or the change exceeds the responder’s authority, escalate to the service owner with the evidence and attempted actions.
+
+For other causes, engineers may roll back a release or deploy a targeted fix. Before reversing a database migration, check whether it would discard newer data or break compatibility. If so, involve the database owner and evaluate a forward fix.
+
+**Release rollback · Q3.14** — Identify the last known working release and its configuration. Verify compatibility with the current database schema and data. If safe, the authorized engineer redeploys that release and restores any changed settings separately as needed. If reverting would lose data or break compatibility, involve the database owner to assess a corrective migration or deploy a compatible forward fix. Repeat the affected request and confirm HTTP 500 rates return to baseline before closing the incident.
+
+**Incident lifecycle · Q3.15** — Follow the SOP from detection through acknowledgment, triage, investigation, mitigation, recovery verification and closure. Keep a chronological ticket history of the owner, teams involved, decisions, approvals, actions, timestamps and results. If verification fails, return to investigation.
+
+Require an owner at acknowledgment and recovery evidence before closure. For the reference incident, record the successful replay of the failed request and the return of HTTP 500 rates to baseline. Capture timestamps and linked changes automatically where possible. Ticket rules govern status changes only. The incident owner reconciles actions taken outside the ticket against deployment records and team updates before closure.
+
+**Escalation and handover · Q3.16** — The first engineer contacts the next designated responder, then follows the service’s escalation policy for management support. Involve the relevant service specialists directly when their expertise is needed. Managers can coordinate resources and decisions while engineers continue investigating.
+
+The current owner stays responsible until a named responder explicitly accepts the handover. Record the transfer time, impact, evidence, attempted fixes, results and next steps in the ticket. If nobody acknowledges within the agreed response window, contact the next person in the escalation path.
