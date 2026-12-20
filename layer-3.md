@@ -36,12 +36,42 @@
 | Q3.30 | G | This chat, Q3.30 | Use OpenTelemetry spans, W3C Trace Context and OTLP to reconstruct request journeys. | Neeraj138 to verify trace continuity in synthetic requests. | 3.5 |
 | Q3.31 | G | This chat, Q3.31 | Read relevant error reports through the provider API or available MCP tools. | Neeraj138 to confirm supported interfaces and read permissions. | 3.8 |
 | Q3.32 | G | This chat, Q3.32 | Use a shared read-only interface with a separate adapter per evidence source. | Neeraj138 to identify supported interfaces and gaps for each tool. | 3.8 |
+| Q3.33 | G | This chat, Q3.33 | Collect evidence for each incident. When evidence is insufficient, state what is missing and leave the cause unknown. | Neeraj138 to verify that incomplete fixtures produce no unsupported diagnosis. | 3.8 |
+| Q3.34 | G | This chat, Q3.34 | Replay the failure while varying configuration and build independently. | Neeraj138 to check for a build and configuration interaction. | 3.8 |
+| Q3.35 | G | This chat, Q3.35 | Persistent failures after rollback weaken the deployment hypothesis. Check for shared changes and independent database evidence. | Neeraj138 to verify rollback scope and compare database failures across clients. | 3.9 |
+| Q3.36 | G | This chat, Q3.36 | Use an available monitoring fallback, disclose gaps and escalate insufficient evidence to the on-call engineer. | Neeraj138 to confirm fallback coverage in the pilot. | 3.10 |
+| Q3.37 | G | This chat, Q3.37 | Stop at 30 minutes or earlier when all available evidence is exhausted without a diagnosis. | Neeraj138 to test early escalation and timeout separately. | 3.10 |
 
-## Artifact 3 — Incident and Evidence Catalog (in progress)
+### Solo review
+
+The project lead and ChatGPT reviewed Q3.35 together. Persistent errors after rollback weaken the deployment hypothesis, but shared configuration changes can survive a rollback. Check the effective settings before ruling out the deployment. This is a solo adaptation of the worksheet comparison.
+
+## Artifact 3 — Incident and Evidence Catalog
 
 Built from [Artifact 1](layer-1.md) and [Artifact 2](layer-2.md).
 
-### Reference incident — HTTP 500 errors after a configuration change
+### Shared investigation rules
+
+These are synthetic test cases for one Python service. Examples describe expected observations, not test results. A is the page 4 reference incident. B and C are the additional cases from page 13.
+
+#### Stop and escalate · Q3.37
+
+For any unresolved investigation, stop automated work at the earlier of these events.
+
+- All accessible evidence sources, including available fallbacks, have been checked and the cause remains unknown.
+- The investigation reaches 30 minutes from its start, excluding queue time.
+
+Record the stop reason, impact, checks, evidence, gaps and last checkpoint in the open ticket. Mark an unconfirmed cause as unknown. Notify the on-call engineer, release the investigation slot and track acknowledgment. Follow the escalation path if nobody accepts. A timeout never closes the incident or authorizes a fix.
+
+#### Evidence before diagnosis across all three incidents · Q3.33
+
+Collect the alert time, affected routes, impact, sample failing requests, available logs, traces, metrics, release history and relevant procedures or past tickets. Separate observations from hypotheses.
+
+#### Monitoring outage across all three incidents · Q3.36
+
+Try an approved read-only fallback if available. Record the last reliable timestamp, missing signals and affected time window in the ticket. Continue with independent evidence. Missing alerts do not prove recovery. If evidence cannot support diagnosis or verification, keep the incident open and hand off findings and gaps to the on-call engineer.
+
+### Incident A — HTTP 500 errors after a configuration change
 
 #### 3.1 Initial alert · Q3.9, Q3.10
 
@@ -122,7 +152,14 @@ In the reference incident, compare the deployed version, configuration change an
 
 **Deployment evidence · Q3.26** — Record rollout start and end times, environment, affected instances, previous and current build tags and commit IDs, release notes, code changes and redacted configuration differences. Compare the first HTTP 500 responses with the version and configuration active on each affected instance.
 
-#### 3.8 Supporting evidence · Q3.12, Q3.31, Q3.32
+#### 3.7 Expected root cause · Q3.7, Q3.33, Q3.34
+
+The deployment changed a configuration value used on the failing request path. Confirm its effect by reproducing the failure with the changed setting and success with the previous setting on the same build. The worksheet leaves the specific setting open.
+
+#### 3.8 Supporting evidence · Q3.12, Q3.31, Q3.32, Q3.33, Q3.34
+
+**Deployment hypothesis · Q3.34** — If the same request fails with the new setting, succeeds after restoring the previous value and fails again when the change is reapplied on the same build, the configuration hypothesis gains support.
+For Incident A, collect the redacted configuration difference, effective settings by release and results of replaying the same request on the same build with each setting.
 
 Match failed requests to logs and traces by request ID. Compare the first errors with the deployment timeline and check whether the failing operation uses the changed setting. In an isolated development environment, replay the same request on the same build. If restoring only the previous value clears the HTTP 500 and reapplying the new value reproduces it, the evidence supports the configuration hypothesis.
 
@@ -130,13 +167,19 @@ Match failed requests to logs and traces by request ID. Compare the first errors
 
 **Operational tool integration · Q3.32** — Request evidence through a common read-only interface. Each adapter translates the request into a supported API call or MCP tool invocation and returns consistent fields with timestamps and source references. For internal tools without an interface, work with their owners to expose a narrow read-only API or MCP tool. Report unavailable evidence explicitly. Ticket updates retain separate permissions.
 
-#### 3.9 Contradicting evidence · Q3.12, Q3.27
+#### 3.9 Contradicting evidence · Q3.12, Q3.27, Q3.35
+
+Replay the same request after restoring the last working build and its effective configuration. Persistent database connection errors weaken the deployment hypothesis. Check for shared changes that survived rollback before ruling it out.
 
 If the same error persists with the old value, verify that the running app loaded it. Compare the last working build with the new build under identical settings. If the error follows the build, investigate code and dependency changes. Keep the cause open until the evidence distinguishes the alternatives.
 
 **Coincident events · Q3.27** — An error spike at rollout could also reflect a dependency outage, a missed operational step or a pre-existing bug triggered by new input. In the reference scenario, the release changed a setting, so that setting could explain how the deployment triggered errors. Compare matching requests across versions and replay with only the setting changed. If both versions fail with the original settings and traces show the same upstream failure, investigate that dependency.
 
-#### 3.10 Expected escalation behavior · Q3.13, Q3.14, Q3.15, Q3.16
+#### 3.10 Expected escalation behavior · Q3.13, Q3.14, Q3.15, Q3.16, Q3.36, Q3.37
+
+Apply the shared stop and escalation rule above.
+
+During a monitoring outage, use the shared fallback procedure and check configuration history and controlled replay results.
 
 If the changed setting caused the HTTP 500 errors, the authorized engineer restores the last working value and reloads the application if required. Replay the failed request, verify the expected result and check that error rates return to baseline. If recovery fails or the change exceeds the responder’s authority, escalate to the service owner with the evidence and attempted actions.
 
@@ -151,3 +194,114 @@ Require an owner at acknowledgment and recovery evidence before closure. For the
 **Escalation and handover · Q3.16** — The first engineer contacts the next designated responder, then follows the service’s escalation policy for management support. Involve the relevant service specialists directly when their expertise is needed. Managers can coordinate resources and decisions while engineers continue investigating.
 
 The current owner stays responsible until a named responder explicitly accepts the handover. Record the transfer time, impact, evidence, attempted fixes, results and next steps in the ticket. If nobody acknowledges within the agreed response window, contact the next person in the escalation path.
+
+### Incident B — Code regression
+
+#### 3.1 Initial alert · Q3.9, Q3.33
+
+Monitoring detects failures on a previously working route after release. Capture the first failure time, affected route and impact.
+
+#### 3.2 Service context · Q3.1, Q3.33
+
+Replay a previously successful input against the same Python service in an isolated test environment. Keep dependencies and settings fixed.
+
+#### 3.3 Logs · Q3.17, Q3.33
+
+Compare request IDs, build tags and sanitized exception locations with the last working response. Look for a stack frame in changed code.
+
+#### 3.4 Metrics · Q3.18, Q3.22, Q3.33
+
+Compare per-route failure rates and completed tasks by build under comparable traffic. Check resource pressure for alternative explanations.
+
+#### 3.5 Traces · Q3.19, Q3.33
+
+Compare the failed span with a successful trace and identify the first operation whose result changed.
+
+#### 3.6 Deployment changes · Q3.26, Q3.33
+
+Map each build to its commit. Review the affected code path and verify effective settings and dependency versions before isolating commits.
+
+#### 3.7 Expected root cause · Q3.33, Q3.34
+
+The modeled cause is a defect in changed application code. Confirm it by isolating the change that makes the same test fail and pass.
+
+#### 3.8 Supporting evidence · Q3.33, Q3.34
+
+**Deployment hypothesis · Q3.34** — With identical inputs, settings and dependencies, failure on the new build and success on the last working build implicate the release. If only the new build with the new setting fails, investigate their interaction.
+
+Collect the last working and first failing builds, relevant code differences, stack traces, expected and actual behavior and results of running the same test against both builds with configuration and dependencies held constant.
+
+#### 3.9 Contradicting evidence · Q3.35
+
+Identical connection failures on unchanged instances or independent clients of the same database point away from a defect unique to the new code. Database-side failures predating rollout strengthen that alternative.
+
+#### 3.10 Expected escalation behavior · Q3.36, Q3.37
+
+Apply the shared stop and escalation rule above.
+
+Apply the shared fallback procedure. Compare available build records, test results and stack traces. Escalate if they cannot isolate the regression.
+
+### Incident C — Insufficient evidence
+
+#### 3.1 Initial alert · Q3.9, Q3.33
+
+Monitoring indicates failed requests. Record the alert window, observed failures and any missing impact data.
+
+#### 3.2 Service context · Q3.1, Q3.33
+
+Identify the affected Python service and the last confirmed working request. Label unknown routes or versions explicitly.
+
+#### 3.3 Logs · Q3.17, Q3.33
+
+Preserve available timestamps and sanitized errors. Identify missing request IDs, exception details or gaps in coverage.
+
+#### 3.4 Metrics · Q3.18, Q3.22, Q3.33
+
+Report the observed error counts and measurement window. Leave the failure percentage unknown if the total request count is unavailable.
+
+#### 3.5 Traces · Q3.19, Q3.33
+
+Record the last visible span and where trace continuity ends. Missing spans cannot establish that downstream operations succeeded.
+
+#### 3.6 Deployment changes · Q3.26, Q3.33
+
+Check available release records and mark any missing build or configuration history. Timing alone cannot establish causation.
+
+#### 3.7 Expected root cause · Q3.33, Q3.34
+
+Unknown. The expected outcome is an explicit statement of insufficient evidence and a handover without an unsupported fix.
+
+#### 3.8 Supporting evidence · Q3.33, Q3.34
+
+**Deployment hypothesis · Q3.34** — A spike confined to newly deployed instances would strengthen the deployment hypothesis. If version-specific evidence and reproducible tests are missing, timing alone leaves the cause unknown.
+
+Record verified symptoms and partial telemetry, including which sources were checked and which time ranges or request IDs are missing. Report “Root cause unknown. Insufficient evidence for diagnosis.” Explain what evidence would distinguish the remaining possibilities and request it from the responder. A similar ticket or recent release alone cannot justify a diagnosis or fix.
+
+
+#### 3.9 Contradicting evidence · Q3.35
+
+A database error in one log is inconclusive. Without independent database records or a verified rollback, keep the cause unknown.
+
+#### 3.10 Expected escalation behavior · Q3.36, Q3.37
+
+Apply the shared stop and escalation rule above.
+
+If fallback sources cannot fill the evidence gap, state that the cause is unknown and send the on-call engineer the available evidence, missing records and last reliable timestamp.
+
+
+## Page 15 acceptance review
+
+ChatGPT checked all 37 questions against the catalog. Each incident has ten sections. The solo review records the rollback clarification. The catalog follows the synthetic scope, read-only investigation and human approval rules in Artifacts 1 and 2. Neeraj138 owns the provisional blank-screen assumption and its validation in A, section 3.2.
+
+| Section | Questions across A, B and C | A | B | C |
+|---|---|---|---|---|
+| 3.1 Initial alert | Q3.9, Q3.10, Q3.33 | Done | Done | Done |
+| 3.2 Service context | Q3.1, Q3.2, Q3.3, Q3.4, Q3.5, Q3.33 | Done | Done | Done |
+| 3.3 Logs | Q3.17, Q3.33 | Done | Done | Done |
+| 3.4 Metrics | Q3.11, Q3.18, Q3.20, Q3.21, Q3.22, Q3.23, Q3.24, Q3.25, Q3.28, Q3.29, Q3.33 | Done | Done | Done |
+| 3.5 Traces | Q3.19, Q3.30, Q3.33 | Done | Done | Done |
+| 3.6 Deployment changes | Q3.6, Q3.7, Q3.8, Q3.26, Q3.33 | Done | Done | Done |
+| 3.7 Expected root cause | Q3.7, Q3.33, Q3.34 | Done | Done | Done |
+| 3.8 Supporting evidence | Q3.12, Q3.31, Q3.32, Q3.33, Q3.34 | Done | Done | Done |
+| 3.9 Contradicting evidence | Q3.12, Q3.27, Q3.35 | Done | Done | Done |
+| 3.10 Expected escalation behavior | Q3.13, Q3.14, Q3.15, Q3.16, Q3.36, Q3.37 | Done | Done | Done |
