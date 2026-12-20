@@ -31,6 +31,11 @@
 | Q3.25 | G | This chat, Q3.25 | Track queue depth, oldest waiting job age, arrival and completion rates, and worker health. | Neeraj138 to establish acceptable queue waits and alert thresholds from burst tests. | 3.4 |
 | Q3.26 | G | This chat, Q3.26 | Compare release timing, build tags, commit IDs, release notes and code or configuration changes with incident onset. | Neeraj138 to verify which release and settings served each failed request. | 3.6 |
 | Q3.27 | G | This chat, Q3.27 | Timing suggests a hypothesis. Compare competing explanations and test the suspected trigger. | Neeraj138 to check whether the same request fails on the last working release. | 3.9 |
+| Q3.28 | G | This chat, Q3.28 | Collect timestamped metric samples regularly and support filtering, aggregation and rate queries. | Neeraj138 to check the pilot monitoring system’s collection interval and available labels. | 3.4 |
+| Q3.29 | G | This chat, Q3.29 | Graph request counts, error rates, latency and resource use with service and time filters. | Neeraj138 to check whether the existing dashboard can show deployment markers. | 3.4 |
+| Q3.30 | G | This chat, Q3.30 | Use OpenTelemetry spans, W3C Trace Context and OTLP to reconstruct request journeys. | Neeraj138 to verify trace continuity in synthetic requests. | 3.5 |
+| Q3.31 | G | This chat, Q3.31 | Read relevant error reports through the provider API or available MCP tools. | Neeraj138 to confirm supported interfaces and read permissions. | 3.8 |
+| Q3.32 | G | This chat, Q3.32 | Use a shared read-only interface with a separate adapter per evidence source. | Neeraj138 to identify supported interfaces and gaps for each tool. | 3.8 |
 
 ## Artifact 3 — Incident and Evidence Catalog (in progress)
 
@@ -75,7 +80,7 @@ For each request, record the timestamp, service and release, event name, log lev
 
 For the HTTP 500 incident, match the request ID to the exception and compare the release and configuration revision with the deployment timeline. Record the affected setting name when safe and omit its value.
 
-#### 3.4 Metrics · Q3.11, Q3.18, Q3.20, Q3.21, Q3.22, Q3.23, Q3.24, Q3.25
+#### 3.4 Metrics · Q3.11, Q3.18, Q3.20, Q3.21, Q3.22, Q3.23, Q3.24, Q3.25, Q3.28, Q3.29
 
 **Performance degradation** — A rise from 100 ms to 8 seconds is an 80-fold latency increase. Compare latency by endpoint over the same period and check how many users experience delays, timeouts or failed tasks. A critical workflow can become unusable even if the server eventually responds. Low traffic alone does not establish low severity. This is a worksheet example, not an observed measurement from the HTTP 500 incident.
 
@@ -93,11 +98,17 @@ For the HTTP 500 incident, match the request ID to the exception and compare the
 
 **Queue backlog · Q3.25** — Track waiting job count (queue depth), age of the oldest waiting job, arrivals and completions per minute, retries and active workers. With a steady number of jobs in progress and no retries or cancellations, 100 arrivals and 70 completions per minute add 30 waiting jobs each minute. Alert on sustained growth or excessive wait time. Check worker health, processing time and dependency delays to distinguish demand spikes from stalled workers.
 
-#### 3.5 Traces · Q3.19
+**Metrics collection · Q3.28** — A system such as Prometheus periodically collects application metrics and stores timestamped samples as time series with labels such as service, route and status code. Engineers can filter by label and time range, aggregate across instances and calculate rates. For the reference incident, compare the increase in HTTP 500 responses with the increase in total requests over the same interval before and after deployment.
+
+**Monitoring dashboard · Q3.29** — Plot request counts, error rates, p95 and p99 latency, CPU and memory use on a shared timeline. Filter by service, endpoint and time range. Mark deployments to compare HTTP 500 rates before and after a rollout. Use the existing monitoring dashboard for the MVP.
+
+#### 3.5 Traces · Q3.19, Q3.30
 
 In the five-service example, find the trace ID in the final error log. Follow parent and child spans to reconstruct the calls, then match each span to its service logs. Compare sanitized inputs and outputs with expected values at each boundary. An earlier service may have passed invalid data that only the final service rejected. If trace context is missing, use shared request IDs and timestamps where available and flag uncertain links.
 
 For the single-service MVP, follow the incoming HTTP request through the Python handler and any instrumented operations to the exception.
+
+**Distributed tracing standards · Q3.30** — OpenTelemetry instrumentation creates spans for operations. W3C Trace Context carries the trace ID and parent span ID in the HTTP `traceparent` header. The receiving service creates a child span within the same trace. OTLP exports spans to a collector or tracing backend for analysis.
 
 #### 3.6 Deployment changes · Q3.6, Q3.7, Q3.8, Q3.26
 
@@ -111,9 +122,13 @@ In the reference incident, compare the deployed version, configuration change an
 
 **Deployment evidence · Q3.26** — Record rollout start and end times, environment, affected instances, previous and current build tags and commit IDs, release notes, code changes and redacted configuration differences. Compare the first HTTP 500 responses with the version and configuration active on each affected instance.
 
-#### 3.8 Supporting evidence · Q3.12
+#### 3.8 Supporting evidence · Q3.12, Q3.31, Q3.32
 
 Match failed requests to logs and traces by request ID. Compare the first errors with the deployment timeline and check whether the failing operation uses the changed setting. In an isolated development environment, replay the same request on the same build. If restoring only the previous value clears the HTTP 500 and reapplying the new value reproduces it, the evidence supports the configuration hypothesis.
+
+**External error reports · Q3.31** — Use the provider’s documented API or read-only tools exposed by its MCP server. Scope access to the pilot service and filter by environment and incident window. Compare sanitized stack traces, error counts, first occurrence and release identifiers with deployment records. Link findings to the source event. Use synthetic reports in the MVP.
+
+**Operational tool integration · Q3.32** — Request evidence through a common read-only interface. Each adapter translates the request into a supported API call or MCP tool invocation and returns consistent fields with timestamps and source references. For internal tools without an interface, work with their owners to expose a narrow read-only API or MCP tool. Report unavailable evidence explicitly. Ticket updates retain separate permissions.
 
 #### 3.9 Contradicting evidence · Q3.12, Q3.27
 
