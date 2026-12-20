@@ -1,6 +1,6 @@
 # AI SRE worksheet handoff
 
-Read the separately supplied worksheet and [Layer 1 PRD and conversation log](layer-1.md) first. All 22 Layer 1 questions are answered. The solo review is complete. For each layer, record differences between the project lead and ChatGPT that changed a decision, how they were resolved and any corrections. No separate Claude review is planned. [Layer 2](layer-2.md) covers one engineering organization and one cloud-hosted Python web application. All 23 questions are answered. Neeraj138 currently owns all open decisions in section 2.7. [Layer 3](layer-3.md) has completed Sections A and B. Resume with **Section C, Q3.17 on page 12**.
+Read the separately supplied worksheet and [Layer 1 PRD and conversation log](layer-1.md) first. All 22 Layer 1 questions are answered. The solo review is complete. For each layer, record differences between the project lead and ChatGPT that changed a decision, how they were resolved and any corrections. No separate Claude review is planned. [Layer 2](layer-2.md) covers one engineering organization and one cloud-hosted Python web application. All 23 questions are answered. Neeraj138 currently owns all open decisions in section 2.7. [Layer 3](layer-3.md) has completed Sections A through C. Resume with **Section D, Q3.28 on page 12**.
 
 ## Required reference scenario · Page 4, section D
 

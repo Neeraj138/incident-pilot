@@ -20,6 +20,17 @@
 | Q3.14 | G | This chat, Q3.14 | Restore the last working release and compatible settings when safe. Otherwise use a corrective migration or forward fix. | Neeraj138 to check release compatibility and reversibility before rollback. | 3.10 |
 | Q3.15 | G | This chat, Q3.15 | Track the lifecycle in one ticket and enforce key transitions through required evidence. | Neeraj138 to check which transitions the ticket system can enforce and how to capture out-of-band actions. | 3.10 |
 | Q3.16 | G | This chat, Q3.16 | Escalate to the next contact and retain ownership until the receiving responder accepts the handover. | Neeraj138 to confirm backup contacts and escalation deadlines by severity. | 3.10 |
+| Q3.17 | G | This chat, Q3.17 | Record structured events with safe request context, outcomes and trace identifiers. | Neeraj138 to verify that synthetic logs link failures to the release without exposing sensitive values. | 3.3 |
+| Q3.18 | G | This chat, Q3.18 | Show failed requests, total requests and failure percentage for the previous hour. | Neeraj138 to confirm which outcomes count as failures. | 3.4 |
+| Q3.19 | G | This chat, Q3.19 | Reconstruct calls using shared trace context and compare sanitized inputs and outputs to locate the first unexpected change. | Neeraj138 to check trace coverage and log correlation in the pilot. | 3.5 |
+| Q3.20 | G | This chat, Q3.20 | Count failed requests over time using request counters. Use logs to investigate individual failures. | Neeraj138 to compare counts against known synthetic requests. | 3.4 |
+| Q3.21 | G | This chat, Q3.21 | Measure server request duration and browser action-to-render time separately. | Neeraj138 to check whether existing logs contain paired timestamps for each request ID. | 3.4 |
+| Q3.22 | G | This chat, Q3.22 | Assess affected users, critical tasks, failure volume, duration and service commitments. | Neeraj138 to confirm applicable targets and measurement windows. | 3.4 |
+| Q3.23 | G | This chat, Q3.23 | Check sustained CPU use alongside runnable tasks and CPU throttling. | Neeraj138 to confirm available CPU capacity and container limits. | 3.4 |
+| Q3.24 | G | This chat, Q3.24 | Track memory growth over time and correlate crashes with out-of-memory events. | Neeraj138 to check process memory trends, container limits and termination records. | 3.4 |
+| Q3.25 | G | This chat, Q3.25 | Track queue depth, oldest waiting job age, arrival and completion rates, and worker health. | Neeraj138 to establish acceptable queue waits and alert thresholds from burst tests. | 3.4 |
+| Q3.26 | G | This chat, Q3.26 | Compare release timing, build tags, commit IDs, release notes and code or configuration changes with incident onset. | Neeraj138 to verify which release and settings served each failed request. | 3.6 |
+| Q3.27 | G | This chat, Q3.27 | Timing suggests a hypothesis. Compare competing explanations and test the suspected trigger. | Neeraj138 to check whether the same request fails on the last working release. | 3.9 |
 
 ## Artifact 3 — Incident and Evidence Catalog (in progress)
 
@@ -58,11 +69,37 @@ For the reference incident, correlate a failed request with its error log and th
 
 **Persistence · Q3.5** — A database backed by persistent storage keeps customer records available after the application restarts.
 
-#### 3.4 Metrics · Q3.11
+#### 3.3 Logs · Q3.17
+
+For each request, record the timestamp, service and release, event name, log level, HTTP method, route template, status code, duration and request ID. Include trace and span IDs when available. For failures, capture the exception type, sanitized message and relevant stack frames. Record only approved, redacted request fields. Exclude raw payloads, credentials and private user data.
+
+For the HTTP 500 incident, match the request ID to the exception and compare the release and configuration revision with the deployment timeline. Record the affected setting name when safe and omit its value.
+
+#### 3.4 Metrics · Q3.11, Q3.18, Q3.20, Q3.21, Q3.22, Q3.23, Q3.24, Q3.25
 
 **Performance degradation** — A rise from 100 ms to 8 seconds is an 80-fold latency increase. Compare latency by endpoint over the same period and check how many users experience delays, timeouts or failed tasks. A critical workflow can become unusable even if the server eventually responds. Low traffic alone does not establish low severity. This is a worksheet example, not an observed measurement from the HTTP 500 incident.
 
-#### 3.6 Deployment changes · Q3.6, Q3.7, Q3.8
+**Hourly failures · Q3.18** — Expose request counters by route and HTTP status. For the previous hour, show the increase in total requests and the number of server failures (5xx), with HTTP 500 shown separately for the reference incident. Divide failed requests by total requests in the same window and multiply by 100. Show “no traffic” if the total is zero. Display p95 and p99 response times separately to describe latency.
+
+**Failure frequency · Q3.20** — Complete timestamped logs can show frequency if each failed request is counted once. Sampling or dropped entries can hide failures, while one request can produce several error entries. Count HTTP 500 responses per minute at the request boundary. Divide by total requests in the same minute for the failure percentage. Use correlated logs to investigate possible causes.
+
+**Response latency · Q3.21** — Measure elapsed time from request receipt to response completion on the server. Track p50, p95 and p99 by endpoint. For historical estimates, subtract the start timestamp from the completion timestamp for the same request ID when both are available. Separately measure the time from a user action to the visible result in the browser. Compare browser network and rendering timings to investigate delays despite fast server responses.
+
+**Severity of a 30% error rate · Q3.22** — Measure failed and total requests by endpoint, distinct users affected, completion rates for critical tasks and how long the spike lasts. Compare with normal traffic and the agreed availability or success-rate target over its specified window. A brief spike alone does not establish a breach.
+
+**CPU saturation · Q3.23** — Inspect per-core and per-process CPU utilization with htop. Compare sustained high usage with runnable tasks waiting for CPU time, CPU pressure and any container throttling. Check whether these coincide with rising request latency or timeouts. High utilization alone does not establish saturation.
+
+**Memory growth · Q3.24** — Use htop for a live view of resident memory per process and system memory availability. Track resident memory over time, container usage versus its limit and swap activity. Match crash timestamps to out-of-memory errors or operating system kill events. A rising baseline across comparable traffic cycles warrants checking retained allocations for a leak.
+
+**Queue backlog · Q3.25** — Track waiting job count (queue depth), age of the oldest waiting job, arrivals and completions per minute, retries and active workers. With a steady number of jobs in progress and no retries or cancellations, 100 arrivals and 70 completions per minute add 30 waiting jobs each minute. Alert on sustained growth or excessive wait time. Check worker health, processing time and dependency delays to distinguish demand spikes from stalled workers.
+
+#### 3.5 Traces · Q3.19
+
+In the five-service example, find the trace ID in the final error log. Follow parent and child spans to reconstruct the calls, then match each span to its service logs. Compare sanitized inputs and outputs with expected values at each boundary. An earlier service may have passed invalid data that only the final service rejected. If trace context is missing, use shared request IDs and timestamps where available and flag uncertain links.
+
+For the single-service MVP, follow the incoming HTTP request through the Python handler and any instrumented operations to the exception.
+
+#### 3.6 Deployment changes · Q3.6, Q3.7, Q3.8, Q3.26
 
 A push or release typically triggers pipeline checks and a build. If a required check or build fails, the pipeline stops the release and reports the failure. On success, it produces a versioned artifact such as a Docker image. Depending on the workflow, the team tests it in staging or proceeds directly to the target environment. The deployment applies the environment’s configuration and starts the new version. Verify readiness, exercise an affected request and check error rates after rollout.
 
@@ -72,13 +109,17 @@ In the reference incident, compare the deployed version, configuration change an
 
 **Isolating a regression · Q3.8** — Replay the same request in an isolated environment against the last known working release and the failing one. Check configuration differences first. Test both builds with the same settings, inputs and dependencies, then vary only the suspect setting. If only the new build fails under both configurations, bisect the intervening commits with the same test. If only the new build paired with the new setting fails, investigate their interaction. Confirm the trigger by reverting and reapplying the isolated change.
 
+**Deployment evidence · Q3.26** — Record rollout start and end times, environment, affected instances, previous and current build tags and commit IDs, release notes, code changes and redacted configuration differences. Compare the first HTTP 500 responses with the version and configuration active on each affected instance.
+
 #### 3.8 Supporting evidence · Q3.12
 
 Match failed requests to logs and traces by request ID. Compare the first errors with the deployment timeline and check whether the failing operation uses the changed setting. In an isolated development environment, replay the same request on the same build. If restoring only the previous value clears the HTTP 500 and reapplying the new value reproduces it, the evidence supports the configuration hypothesis.
 
-#### 3.9 Contradicting evidence · Q3.12
+#### 3.9 Contradicting evidence · Q3.12, Q3.27
 
 If the same error persists with the old value, verify that the running app loaded it. Compare the last working build with the new build under identical settings. If the error follows the build, investigate code and dependency changes. Keep the cause open until the evidence distinguishes the alternatives.
+
+**Coincident events · Q3.27** — An error spike at rollout could also reflect a dependency outage, a missed operational step or a pre-existing bug triggered by new input. In the reference scenario, the release changed a setting, so that setting could explain how the deployment triggered errors. Compare matching requests across versions and replay with only the setting changed. If both versions fail with the original settings and traces show the same upstream failure, investigate that dependency.
 
 #### 3.10 Expected escalation behavior · Q3.13, Q3.14, Q3.15, Q3.16
 
