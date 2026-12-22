@@ -19,6 +19,18 @@
 | Q4.13 | G | This chat, Q4.13 | Replay the failed request and confirm sustained recovery in logs and metrics. | Neeraj138 to define the normal error range, observation window and minimum traffic from baseline tests. | FR-013 |
 | Q4.14 | G | This chat, Q4.14 | Stop on request, checkpoint progress, log the cancellation, free the slot and support explicit resume. | Neeraj138 to confirm how the investigation timeout applies after resumption. | FR-014 |
 | Q4.15 | G | This chat, Q4.15 | Expose a chronological ticket history with attributable actions, evidence and preserved revisions. | Neeraj138 to verify completeness against synthetic incident histories. | FR-015 |
+| Q4.16 | G | This chat, Q4.16 | Adopt a provisional 99% availability target for incident intake over 30 days. | Neeraj138 to validate against pilot monitoring and budget. | NFR-001 |
+| Q4.17 | G | This chat, Q4.17 | Resume from the latest durable checkpoint after a worker crash without duplicating completed actions. | Neeraj138 to measure recovery delay in crash tests. | NFR-002 |
+| Q4.18 | G | This chat, Q4.18 | Pause storage-dependent work, retry connection and alert the service owner if retries fail. | Neeraj138 to validate retry count and delay in outage tests. | NFR-003 |
+| Q4.19 | G | This chat, Q4.19 | Acknowledge within 60 seconds of monitoring detection, including queued incidents. | Neeraj138 to validate the provisional limit under burst traffic. | NFR-004 |
+| Q4.20 | G | This chat, Q4.20 | Limit investigation execution to 30 minutes from worker pickup, excluding initial queue time. | Neeraj138 to validate timeout handling under load. | NFR-005 |
+| Q4.21 | G | This chat, Q4.21 | Bound retries, repeated calls and spend independently of model output. | Neeraj138 to benchmark usage and set call, retry, token and spending limits before enabling paid runs. | NFR-006 |
+| Q4.22 | G | This chat, Q4.22 | Allow two active investigations for the single pilot service and queue additional incidents. | Neeraj138 to measure wait times under burst traffic. | NFR-007 |
+| Q4.23 | G | This chat, Q4.23 | Redact sensitive data before model calls and before saving investigation evidence. | Neeraj138 to verify coverage using synthetic sensitive fields. | NFR-008 |
+| Q4.24 | G | This chat, Q4.24 | Take daily backups and test restoration from a known-good copy. | Neeraj138 to confirm acceptable data loss and measure restore time. | NFR-009 |
+| Q4.25 | G | This chat, Q4.25 | Restore the platform within one hour while on-call engineers investigate manually. | Neeraj138 to verify independent alert delivery and recovery time in a drill. | NFR-010 |
+| Q4.26 | G | This chat, Q4.26 | Trace each investigation and measure queue wait, execution, tool and model latency, retries and backoff. | Neeraj138 to verify trace coverage with synthetic delays. | NFR-011 |
+| Q4.27 | G | This chat, Q4.27 | Bound slow calls, retry with backoff, use approved fallbacks and report evidence gaps. | Neeraj138 to set per-provider timeouts and retry limits from latency and cost tests. | NFR-012 |
 
 ## Artifact 4 — Requirements specification (in progress)
 
@@ -30,8 +42,8 @@ Based on the [PRD](layer-1.md), [scope](layer-2.md) and [incident catalog](layer
 
 **Description**
 
-1. Acknowledge a valid submission, timestamp it, create or update the incident ticket and return its ID. Notify the on-call responder.
-2. Start the investigation if a slot is free. Otherwise queue it. Track status, ownership and actions chronologically in the ticket.
+1. Timestamp a valid submission and create or update the incident ticket. Notify the on-call responder.
+2. For a new incident, assign a free slot or queue the investigation. Acknowledge with the ticket ID and status. Track status, ownership and actions chronologically in the ticket.
 3. Assess impact and severity. Correlate read-only logs, metrics and traces with deployments, configuration differences, procedures and prior tickets.
 4. Present evidence, uncertainty and a proposed fix when supported. If evidence runs out or 30 minutes of active investigation elapse without a diagnosis, stop, preserve findings and gaps, notify the on-call engineer and release the slot. Leave the ticket open.
 5. An authorized human approves and performs the repair in the disposable test environment. Record the outcome of replaying the failed request and checking error rates. Keep the ticket open if verification fails. Close only after the engineer confirms recovery.
@@ -211,3 +223,153 @@ On explicit resume, use the same incident and latest checkpoint. Queue the inves
 **Acceptance criterion** — Every action in the synthetic incident history appears once in each view in the same order. Each entry identifies when, who, what and the result. Both the original and revised diagnosis remain visible with their evidence. No test secrets appear.
 
 **Validation method** — Replay a synthetic incident with a failed lookup, cancellation, resume, revised diagnosis, human approval and recovery. Compare the ticket, CLI and API histories with the expected events and check redaction.
+
+### NFR-001 · Incident intake availability · Q4.16
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Target at least 99% incident intake availability over a rolling 30-day window. This provisional MVP objective covers receiving and recording incidents, independent of investigation completion.
+
+**Measurement** — Run one isolated synthetic intake check per minute. A check succeeds if a valid submission is recorded and acknowledged with a retrievable ticket ID within that minute. Count failed or missing checks as unsuccessful. Exclude test records from the investigation queue.
+
+**Acceptance criterion** — At least 42,768 of 43,200 scheduled checks succeed. At most 432 unsuccessful minutes are allowed.
+
+**Validation method** — Verify the calculation with 432 and 433 failed checks, then compare the first complete 30-day pilot window against the objective. Neeraj138 will review feasibility within the infrastructure budget.
+
+### NFR-002 · Worker crash recovery · Q4.17
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Save progress after each investigation step in storage that survives worker failure. On crash detection, allow one replacement worker to claim the same investigation and resume from its latest durable checkpoint. Reconcile any in-flight ticket update before retrying it. Preserve the original investigation deadline and respect cancellation.
+
+**Measurement** — Lost checkpointed steps, duplicate ticket updates, simultaneous owners per investigation and elapsed recovery time.
+
+**Acceptance criterion** — No saved findings are lost and no ticket update appears twice. At most one worker owns the investigation at a time. A crash never restarts the 30-minute clock or reactivates a cancelled investigation.
+
+**Validation method** — Simulate crashes after a checkpoint and after a ticket update but before the next checkpoint. Compare the recovered timeline with an uninterrupted run. Repeat with cancellation and deadline expiry during recovery.
+
+### NFR-003 · Primary storage outage · Q4.18
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Pause affected investigations before taking any step that requires reliable storage. Retry the connection a configured number of times with increasing delays. If retries fail, alert the responsible service owner through a channel independent of the unavailable storage. When storage returns, reconcile uncertain writes and resume eligible investigations from their latest confirmed checkpoints. Respect cancellations and the original deadline. Escalate expired investigations instead of resuming them.
+
+**Measurement** — Retry count, owner notification, lost checkpoints, duplicate actions and resumed investigations.
+
+**Acceptance criterion** — Retries stop at the configured limit. If storage is still unavailable, the owner receives an alert identifying affected investigations. No checkpointed findings are lost or actions duplicated. Only active investigations within their deadline resume.
+
+**Validation method** — Interrupt storage during two synthetic investigations. Restore it before and after the retry limit in separate runs. Verify alert delivery during the outage and recovery from confirmed checkpoints, including a case where the deadline expires.
+
+### NFR-004 · Acknowledgement latency · Q4.19
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Within 60 seconds of the monitoring system detecting an incident, the AI SRE must record the valid alert and issue an acknowledgement with the new or existing ticket ID. If both slots are busy, record the new investigation in the queue before acknowledging it as queued. Never enqueue duplicate work.
+
+**Measurement** — Subtract the monitoring detection timestamp from the acknowledgement timestamp using synchronized clocks. Include alert delivery time. Count missing acknowledgements as failures.
+
+**Acceptance criterion** — Every valid synthetic alert in the test run receives a ticket ID within 60 seconds, including duplicates and arrivals when both investigation slots are occupied. Each queued acknowledgement follows a confirmed queue entry.
+
+**Validation method** — Neeraj138 will validate the provisional target by replaying normal and burst traffic, delayed delivery and duplicate alerts. Compare the two timestamps for each alert and verify that a missing or late acknowledgement fails the check.
+
+### NFR-005 · Investigation execution limit · Q4.20
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Enforce a 30-minute deadline from first worker pickup, excluding initial queue time. Duplicate alerts, retries and worker recovery cannot reset the deadline. Stop earlier if all evidence is exhausted. At timeout, stop automated work, preserve progress, release the slot and escalate unresolved findings to the on-call engineer. Keep the incident open.
+
+**Measurement** — Compare worker pickup, deadline, last automated action, slot release and escalation timestamps.
+
+**Acceptance criterion** — No investigation continues execution beyond 1,800 seconds. No new investigative calls start at or after the deadline. Unresolved timeouts leave a checkpoint and a handover without closing the ticket.
+
+**Validation method** — Use a simulated clock to queue a synthetic incident before pickup, trigger a retry and worker replacement, then verify the original cutoff, checkpoint, slot release and escalation.
+
+### NFR-006 · Investigation cost controls · Q4.21
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Identify billable model and tool calls. Enforce configurable per-incident call and token limits, bounded retries for transient failures and a limit on consecutive steps with no new evidence. Validate tool arguments and cited evidence. Block repeated calls with unchanged inputs and results unless a bounded retry or fresh observation is justified. Enforce these rules outside the model.
+
+Before each paid call, reserve its maximum permitted cost against both the incident and shared monthly budgets, including concurrent work. Reconcile actual usage afterward. Retries and provider switches count toward the same limits. If the cost cannot be bounded or a limit would be exceeded, pause paid work, checkpoint findings, record the reason and notify the on-call engineer.
+
+**Measurement** — Calls, tokens, retries, steps without progress, reserved and actual charges per incident and month, and blocked attempts.
+
+**Acceptance criterion** — No paid call starts without configured limits and sufficient remaining budget. No test run exceeds its configured retry, usage or spending caps. A repeated loop stops at or before the no-progress limit and produces a handover.
+
+**Validation method** — Use simulated prices and small test limits to replay repeated tool requests, failed retries, fabricated references, provider fallback and two concurrent investigations competing for the last available funds. Verify the audit history and handover.
+
+**Open limits** — The USD 50 infrastructure cap remains separate. Neeraj138 will use synthetic workload benchmarks and selected provider pricing to set model and paid-tool budgets and tune operational limits.
+
+### NFR-007 · Concurrent investigations · Q4.22
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Run at most two investigations concurrently for the single pilot service. Queue additional distinct incidents before acknowledging them. When a slot becomes available, start a waiting investigation. Duplicate alerts update the existing ticket without consuming another slot or queue entry.
+
+**Measurement** — Peak active investigations, queue depth, wait time, acknowledgement latency and investigation IDs per incident.
+
+**Acceptance criterion** — When five distinct incidents arrive together and the first two remain active, two run and three wait. All five receive acknowledgements within 60 seconds. Releasing one slot starts one waiting investigation. Initial queue time does not count toward the 30-minute execution limit.
+
+**Validation method** — Submit five synthetic incidents and a duplicate alert for a queued incident. Verify the counts, then release slots through completion, cancellation and timeout. Check that no queued incident is lost or started twice.
+
+### NFR-008 · Sensitive information protection · Q4.23
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Keep only necessary diagnostic fields. Redact sensitive customer information, credentials, API keys and tokens before sending evidence to any model provider or writing it to tickets, checkpoints, traces or platform logs. If sanitization fails, withhold the affected evidence and report the gap without reproducing raw content.
+
+**Measurement** — Unredacted synthetic sensitive values in outbound requests and stored records, and unsafe records forwarded after sanitization failure.
+
+**Acceptance criterion** — Zero seeded sensitive values appear in primary or fallback model requests or platform records. Failed sanitization blocks the affected record while safe diagnostic context remains available.
+
+**Validation method** — Seed synthetic customer identifiers and test credentials in structured fields, free text and stack traces. Inspect captured requests and stored records. Force a sanitization failure and verify that only a safe error notice is recorded.
+
+### NFR-009 · Database recovery · Q4.24
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Back up the database at least daily, retain multiple versions separately from the primary and alert on missed or invalid backups. After corruption, restore the latest known-good copy in isolation. Verify record integrity and reconcile missing investigation progress before resuming work.
+
+**Measurement** — Time between the last recoverable data and the incident, elapsed restore time and integrity checks passed.
+
+**Acceptance criterion** — Provisional recovery point objective (RPO) of 24 hours. In a recovery drill, recover data through a point no more than 24 hours before the incident and verify all expected records through that point. Flag older recovery points as missed targets. Record the time until service is usable for Q4.25.
+
+**Validation method** — Neeraj138 will simulate corruption with synthetic records, test both healthy and unusable latest backups, compare restored checkpoints and ticket history against the fixture, and assess whether the observed loss is acceptable.
+
+### NFR-010 · Platform recovery time · Q4.25
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Restore the AI SRE within one hour of a complete outage. On-call engineers continue manual investigation during recovery.
+
+**Provisional assumption** — Neeraj138 will verify during an outage drill that engineers receive alerts and can access evidence and update tickets independently of the AI SRE.
+
+**Measurement** — Elapsed time from loss of service until a synthetic incident is accepted, investigated and its findings saved to the ticket. Include detection and restoration time.
+
+**Acceptance criterion** — The end-to-end recovery check succeeds within 60 minutes of outage onset. Manual fallback remains available throughout. Outage minutes still count toward NFR-001.
+
+**Validation method** — Simulate a complete outage, confirm manual alert delivery and investigation access, restore services and replay the synthetic HTTP 500 incident. Record timestamps and verify the resulting ticket.
+
+### NFR-011 · Investigation performance · Q4.26
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Expose elapsed time from intake to investigation completion or handover, queue wait and worker execution time separately. Link each investigation to a trace with timestamped spans for each step and every tool or model call attempt. Include outcomes, retry counts and time spent waiting between attempts. Preserve span relationships so engineers can identify overlapping calls and the sequence that determined completion time.
+
+**Measurement** — Durations per investigation and step, attempts, retries, backoff time and span coverage. Summarize p50, p95 and p99 durations by operation.
+
+**Acceptance criterion** — Each synthetic step and call attempt has a matching span. Retry counts match the recorded attempts. Elapsed time includes queue wait once and does not double-count parallel calls.
+
+**Validation method** — Use a simulated clock with 5 seconds queued, parallel calls lasting 3 and 8 seconds, then 2 seconds of analysis. Verify 15 seconds total and 10 seconds of execution. Repeat with a delayed retry and verify both attempts and the backoff interval are visible.
+
+### NFR-012 · Degraded dependencies · Q4.27
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Enforce a configurable timeout per dependency call. Retry transient failures with bounded backoff when safe, within the remaining investigation time and cost limits. If attempts are exhausted, use an approved fallback when available. Record degraded sources, failed attempts, fallback use and missing evidence in the ticket. Continue independent checks. If model analysis cannot proceed or the remaining evidence is insufficient, checkpoint and hand off the open incident without claiming a diagnosis.
+
+**Measurement** — Attempt duration, retries, fallback activation, missing evidence and handover status.
+
+**Acceptance criterion** — Each attempt respects its configured timeout. No retries exceed the configured count, cost cap or original deadline. A working fallback allows the investigation to continue. Without one, verified findings remain available and the ticket identifies the limitation.
+
+**Validation method** — Simulate slow responses followed by recovery, repeated timeouts with a working fallback, and exhaustion of all model providers. Verify timing, call counts, evidence retention and escalation against the configured limits.
