@@ -31,8 +31,20 @@
 | Q4.25 | G | This chat, Q4.25 | Restore the platform within one hour while on-call engineers investigate manually. | Neeraj138 to verify independent alert delivery and recovery time in a drill. | NFR-010 |
 | Q4.26 | G | This chat, Q4.26 | Trace each investigation and measure queue wait, execution, tool and model latency, retries and backoff. | Neeraj138 to verify trace coverage with synthetic delays. | NFR-011 |
 | Q4.27 | G | This chat, Q4.27 | Bound slow calls, retry with backoff, use approved fallbacks and report evidence gaps. | Neeraj138 to set per-provider timeouts and retry limits from latency and cost tests. | NFR-012 |
+| Q4.28 | G | This chat, Q4.28 | Set provisional API intake p95 at or below one second. | Neeraj138 to benchmark normal and burst submissions. | NFR-013 |
+| Q4.29 | G | This chat, Q4.29 | Set provisional event publication p95 at or below 300 ms within the intake budget. | Neeraj138 to benchmark queue visibility under normal and burst traffic. | NFR-014 |
+| Q4.30 | G | This chat, Q4.30 | Set a provisional 120-second maximum per model attempt within the investigation deadline. | Neeraj138 to validate the limit against observed model response times. | NFR-015 |
+| Q4.31 | G | This chat, Q4.31 | Allow three primary attempts including the initial call, then up to two fallback attempts before escalation. | Neeraj138 to validate the provisional attempt limits. | NFR-016 |
+| Q4.32 | G | This chat, Q4.32 | Expire pending requests after 24 hours or invalidate earlier on deployment or configuration changes and reinvestigate. | Neeraj138 to validate expiry and change detection in synthetic tests. | NFR-017 |
+| Q4.33 | G | This chat, Q4.33 | Defer the absolute token cap until synthetic usage and model costs are measured. | Neeraj138 to benchmark all three cases and review affordability before paid runs. | NFR-018 |
+| Q4.34 | G | This chat, Q4.34 | Keep two active investigations across all workers. Evaluate worker scaling within that cap. | Neeraj138 to measure queue growth, wait times and worker capacity. | NFR-007 |
 
-## Artifact 4 — Requirements specification (in progress)
+### Solo review
+
+Q4.3 initially included logs and build tags as mandatory inputs. We agreed to collect them during investigation so incomplete evidence does not prevent intake. For Q4.34, adding worker capacity remains an option within the agreed concurrency limit. No separate Claude review was conducted.
+
+
+## Artifact 4 — Requirements specification
 
 Based on the [PRD](layer-1.md), [scope](layer-2.md) and [incident catalog](layer-3.md).
 
@@ -300,17 +312,19 @@ Before each paid call, reserve its maximum permitted cost against both the incid
 
 **Open limits** — The USD 50 infrastructure cap remains separate. Neeraj138 will use synthetic workload benchmarks and selected provider pricing to set model and paid-tool budgets and tune operational limits.
 
-### NFR-007 · Concurrent investigations · Q4.22
+### NFR-007 · Concurrent investigations · Q4.22, Q4.34
 
 **Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
 
 **Description** — Run at most two investigations concurrently for the single pilot service. Queue additional distinct incidents before acknowledging them. When a slot becomes available, start a waiting investigation. Duplicate alerts update the existing ticket without consuming another slot or queue entry.
 
+**Capacity rationale** — Two active investigations let the pilot handle overlapping incidents on one service while bounding resource use. The cap applies across all workers. Its adequacy is provisional. If arrivals consistently exceed completions and queue age rises, consider starting another worker only when a slot is free and worker capacity is the bottleneck. At the cap, keep excess work queued. Review measured delays, provider limits and costs before increasing concurrency.
+
 **Measurement** — Peak active investigations, queue depth, wait time, acknowledgement latency and investigation IDs per incident.
 
 **Acceptance criterion** — When five distinct incidents arrive together and the first two remain active, two run and three wait. All five receive acknowledgements within 60 seconds. Releasing one slot starts one waiting investigation. Initial queue time does not count toward the 30-minute execution limit.
 
-**Validation method** — Submit five synthetic incidents and a duplicate alert for a queued incident. Verify the counts, then release slots through completion, cancellation and timeout. Check that no queued incident is lost or started twice.
+**Validation method** — Submit five synthetic incidents and a duplicate alert for a queued incident. Simulate simultaneous worker claims and verify the global cap, then release slots through completion, cancellation and timeout. Check that no queued incident is lost or started twice.
 
 ### NFR-008 · Sensitive information protection · Q4.23
 
@@ -373,3 +387,91 @@ Before each paid call, reserve its maximum permitted cost against both the incid
 **Acceptance criterion** — Each attempt respects its configured timeout. No retries exceed the configured count, cost cap or original deadline. A working fallback allows the investigation to continue. Without one, verified findings remain available and the ticket identifies the limitation.
 
 **Validation method** — Simulate slow responses followed by recovery, repeated timeouts with a working fallback, and exhaustion of all model providers. Verify timing, call counts, evidence retention and escalation against the configured limits.
+
+### NFR-013 · API intake latency · Q4.28
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Provisional target of p95 ≤ 1 second. Engineers need prompt confirmation that their submission was recorded. Investigation work can proceed asynchronously.
+
+**Measurement** — Time from API receipt of a valid submission until the API finishes sending the acknowledgement with ticket ID and status. Include validation, duplicate checks, persistence and any required queue insertion. Exclude upstream alert delivery and investigation execution.
+
+**Acceptance criterion** — In each test workload, at least 95% of valid submissions receive a successful acknowledgement within 1 second. Missing or failed acknowledgements count as misses.
+
+**Validation method** — Neeraj138 will benchmark synthetic submissions under normal and burst traffic, including duplicates and arrivals while both workers are busy. Compare each workload’s p95 and successful acknowledgement fraction with the target.
+
+### NFR-014 · Event publication latency · Q4.29
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Provisional target of p95 ≤ 300 ms for publishing a new investigation event. Publishing before acknowledgement keeps this step inside the one-second intake budget while leaving time for other intake work.
+
+**Measurement** — Start when the platform records acceptance of a new incident and stop when its event is available for a worker to claim. Exclude waiting for a free worker and duplicates that require no new event.
+
+**Acceptance criterion** — In each test workload, at least 95% of accepted incidents requiring a new event make it available within 300 ms. Missing events count as misses.
+
+**Validation method** — Neeraj138 will compare acceptance and queue visibility timestamps under normal and burst traffic, including when both workers are busy. Measure the end-to-end intake p95 separately against NFR-013.
+
+### NFR-015 · Model-call timeout · Q4.30
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — Allow each model attempt up to 120 seconds (provisional) to accommodate complex responses while limiting how long one slow call can occupy an investigation slot.
+
+**Measurement** — Measure elapsed time from dispatch through the complete response or timeout, including streaming. Apply the shorter of 120 seconds and the remaining investigation time.
+
+**Acceptance criterion** — Stop waiting at the effective deadline, record the timeout and ignore late results. Retries and fallback calls remain subject to the original investigation deadline and spending limits.
+
+**Validation method** — Neeraj138 will simulate responses at 119 and 121 seconds, a stalled stream and a call with only 30 seconds left in the investigation. Compare observed provider latencies and timeout rates with this provisional limit.
+
+### NFR-016 · Malformed model output · Q4.31
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — For the same requested result, allow three primary attempts including the initial call (provisional). Validate each response against the expected format before use. Stop on success. After three malformed responses, allow up to two fallback attempts (provisional), for a maximum of five calls for the same result. All attempts share the investigation deadline and budget.
+
+**Measurement** — Primary and fallback call counts, validation outcomes and escalation events per failed operation.
+
+**Acceptance criterion** — Use no malformed response. If the fallback is unavailable, both fallback attempts fail or the remaining limits prevent another attempt, checkpoint and escalate to the on-call engineer. No provider switch resets the attempt count.
+
+**Validation method** — Neeraj138 will simulate success on attempt three, success on either fallback attempt, five malformed responses and no fallback. Verify call counts, early stopping, handover and cost against the provisional limits.
+
+### NFR-017 · Approval request validity · Q4.32
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — A pending request expires 24 hours after issuance (provisional). This allows time for handover while limiting reliance on stale evidence. Bind the request to the tested patch, deployment and configuration revision. Invalidate it immediately on any new deployment or configuration change in the affected service and environment. Reinvestigate against the updated state before requesting fresh approval. Waiting for approval does not occupy a worker slot.
+
+**Measurement** — Request age, deployment and configuration revisions, invalidation events and stale approvals accepted.
+
+**Acceptance criterion** — Reject responses at or after expiry and responses to invalidated requests. Verify current revisions at approval time. Record the reason in the ticket. Neither expiry nor invalidation grants approval.
+
+**Validation method** — Neeraj138 will simulate responses just before and exactly at 24 hours, then independently trigger a deployment and a configuration change during review. Verify rejection of stale requests and a fresh investigation after each change.
+
+### NFR-018 · Cumulative token limits · Q4.33
+
+**Priority** — Must have. **Related milestone** — MVP reliability evaluation (provisional milestone name).
+
+**Description** — The absolute token limit remains open. Proposed provisional target for evaluation is the 95th percentile of total tokens used by investigations that meet the catalog criteria, including correct escalation in Incident C. This covers most observed runs while limiting extreme consumption. Independently enforce the monetary cap in NFR-006 because input and output prices can differ across models.
+
+**Measurement** — Count input and output tokens separately across all calls, retries, fallback providers and resumed work for the same investigation. Calculate spend at the applicable rates.
+
+**Acceptance criterion** — Before each call, check input tokens and reserve the maximum allowed output against the remaining token and cost budgets. If either limit would be exceeded, checkpoint and escalate. No retry or provider change resets either counter.
+
+**Validation method** — Neeraj138 will benchmark synthetic cases A, B and C, compare the candidate cap with model pricing and the per-incident budget, then test enforcement with simulated costs and oversized calls. Keep the absolute cap unset until those results are available.
+
+## Page 20 acceptance review
+
+Reviewed by ChatGPT with the solo workflow. All seven fields apply to Q4.1–Q4.34. Q4.22 and Q4.34 share NFR-007. The specification follows the single-service scope, synthetic incident catalog and human-controlled remediation in Artifacts 1–3.
+
+| Required field | Coverage | Recorded |
+|---|---|---|
+| 4.1 Requirement ID | Q4.1–Q4.34 | Yes |
+| 4.2 Description | Q4.1–Q4.34 | Yes |
+| 4.3 Priority | Q4.1–Q4.34 | Yes |
+| 4.4 Measurement | Q4.1–Q4.34 | Yes |
+| 4.5 Acceptance criterion | Q4.1–Q4.34 | Yes |
+| 4.6 Validation method | Q4.1–Q4.34 | Yes |
+| 4.7 Related milestone | Q4.1–Q4.34 | Yes |
+
+Neeraj138 owns the provisional targets, capacity assumptions and milestone labels. Validate targets with each requirement’s stated tests and confirm milestone names during implementation planning. This review checks documentation only. The absolute token cap, paid-call budgets and scaling thresholds remain open pending benchmarks.
