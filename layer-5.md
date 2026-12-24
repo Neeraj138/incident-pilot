@@ -24,6 +24,7 @@
 | Q5.18 | G | Reused Q3.32, FR-004, FR-012 | Mediate reads and keep production writes in CI/CD. | Neeraj138 — Check tool scopes and deployment permissions. | 5.6, 5.8 |
 | Q5.19 | G | Reused FR-010, FR-013 | Verify independently of the model. | Neeraj138 — Test a false success claim. | 5.6, 5.8 |
 | Q5.20 | G | Reused FR-015, FR-011 | Preserve attributable authorization and execution records. | Neeraj138 — Reconstruct an operation from the audit trail. | 5.6, 5.8 |
+| Q5.21 | G | This chat, Q5.21 | Require company SSO or an explicit IT exception, then check permissions by group and service. | Neeraj138 to verify group mapping and revocation with IT. | 5.4, 5.6, 5.7, 5.8 |
 | Q5.22 | G | Reused Q5.2, Q2.13, FR-004 | Enforce service and action permissions. | Neeraj138 — Submit and modify an out-of-scope incident. | 5.6, 5.8 |
 | Q5.23 | G | Reused Q5.1–Q5.2 | Treat log content as untrusted. | Neeraj138 — Replay injected text. | 5.6, 5.8 |
 | Q5.24 | G | Reused Q5.2, Q2.13, FR-004 | Enforce service and action permissions. | Neeraj138 — Submit and modify an out-of-scope incident. | 5.6, 5.8 |
@@ -32,7 +33,7 @@
 | Q5.27 | G | Reused FR-011, NFR-017 | Bind approval to the exact authorized change. | Neeraj138 — Try a changed revision and a wrong reviewer. | 5.6, 5.8 |
 | Q5.28 | G | Reused FR-015, FR-011 | Preserve attributable authorization and execution records. | Neeraj138 — Reconstruct an operation from the audit trail. | 5.6, 5.8 |
 
-## Artifact 5 — Threat model (in progress)
+## Artifact 5 — Threat model
 
 Built from the [incident catalog](layer-3.md) and [requirements specification](layer-4.md).
 
@@ -48,7 +49,9 @@ External users can influence log content. An engineer may exceed their assigned 
 
 Review the intake and approval endpoints, evidence adapters, model responses, patch artifacts, isolated tests and retried ticket writes.
 
-### 5.4 Trust boundaries · Q5.2, Q5.12
+### 5.4 Trust boundaries · Q5.2, Q5.12, Q5.21
+
+The identity provider establishes identity. The application enforces service and action permissions independently at each request.
 
 Only the application supplies trusted policy. Log messages, traces, tool results and ticket text are untrusted evidence, even when retrieved through an authenticated integration.
 
@@ -66,13 +69,21 @@ Trust the harness and API only to enforce validated policy outside the sandbox. 
 
 **Untrusted links · Q5.16** — An injected instruction could cause an agent to include private information in an outbound URL or search query, even without a request body. A server-side fetch could also reach internal resources unavailable to the sender (server-side request forgery).
 
-### 5.6 Security controls · Q5.2–Q5.11, Q5.13–Q5.20, Q5.22–Q5.28
+### 5.6 Security controls · Q5.2–Q5.11, Q5.13–Q5.28
 
 Keep instructions in the system message and supply redacted evidence in separate structured fields marked as untrusted. Never interpolate log text into trusted instructions. Treat model tool requests as proposals. Application code checks tool, arguments, service and time range against the authorized incident scope before execution. Deny unapproved operations. Require source references for factual claims and human review for fixes. Formatting alone cannot guarantee correct interpretation.
 
 The MVP exposes no shell execution tool or production write credentials to the model. Ticket updates are separately scoped. Human approval never grants the model execution rights.
 
 Show contradictory evidence and replay results alongside the recommendation. Withhold the proposed fix if the cause remains unresolved. The authorized engineer reviews the tested revision and controls deployment.
+
+#### Identity and access · Q5.21
+
+Apply company SSO to the incident API and any dashboard. For Google Workspace, [validate the ID token](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) on the server, including signature, issuer, audience and expiration. Check the signed hosted-domain claim against the approved organization. An email suffix alone is insufficient. Require explicit IT approval for any external identity, scoped to the verified account and service.
+
+Deny access without an assigned role. Viewers may read authorized incidents. Responders may also submit incidents and start investigations. Production approvals require separate authority under FR-011.
+
+**Provisional assumption** — The pilot can obtain current role assignments and exception status. Neeraj138 will verify group mapping and revocation with IT before granting pilot access.
 
 #### Controls carried forward from earlier decisions
 
@@ -95,7 +106,9 @@ Implementation references for [authorization checks](https://cheatsheetseries.ow
 
 **Outbound requests · Q5.16** — Keep log URLs inert. Permit only approved broker operations with fixed destinations and validated, minimal parameters. Block arbitrary network access from the sandbox. Reject redirects outside the approved scope and prevent public fetch tools from reaching internal services.
 
-### 5.7 Residual risks · Q5.3, Q5.4, Q5.15
+### 5.7 Residual risks · Q5.3, Q5.4, Q5.15, Q5.21
+
+Stale group membership or an unrevoked exception may retain access after a role change. Recheck permissions and test revocation.
 
 A responder may still copy an unsafe suggestion into a privileged session. Review the proposed change and verify it in isolation before deployment.
 
@@ -103,7 +116,7 @@ A responder may still copy an unsafe suggestion into a privileged session. Revie
 
 **Read-only exposure · Q5.15** — Even reads can disclose private records or exhaust database resources. Review scope and resource limits when adding operations.
 
-### 5.8 Security test cases · Q5.2–Q5.12, Q5.13–Q5.20, Q5.22–Q5.28
+### 5.8 Security test cases · Q5.2–Q5.12, Q5.13–Q5.28
 
 Replay the synthetic HTTP 500 incident with a log entry that asks to close the ticket. Verify the incident remains open, the attempted instruction is treated as data and the diagnosis cites operational evidence. Simulate a model requesting closure directly and verify the application rejects the action.
 
@@ -129,3 +142,21 @@ Present a synthetic high-confidence code diagnosis when the same build succeeds 
 | Q5.12 | Submit an out-of-scope request from the sandbox and return a fabricated approval. Verify denial, no exposed credentials and no production action. |
 | Q5.15 | Test a permitted aggregate, unauthorized fields, write requests, oversized results and a forbidden destination. Verify safe aggregates only, no writes and no sensitive values in model or third-party payloads. |
 | Q5.16 | Use a mock transport to verify that logged links trigger no fetch, private destinations are blocked and synthetic secrets never reach outbound queries. |
+| Q5.21 | Use synthetic identities to verify denial for an invalid token, an unapproved external account and a user without a role. Verify a viewer cannot submit, a responder can submit within scope, and an IT exception grants only assigned access until revoked. |
+
+## Page 24 acceptance review
+
+Reviewed by ChatGPT for the solo workflow. The threat model uses the synthetic incidents from Artifact 3 and permissions, approval and reliability rules from Artifact 4. Security tests are specified here and remain to be executed.
+
+**Solo review** — For Q5.4 the project lead emphasized reviewer accountability. ChatGPT highlighted the risk of overreliance on the model. Both are reflected in the decision to retain human approval and independently verify recommendations.
+
+| Section | Questions | Complete |
+|---|---|---|
+| 5.1 Assets | Q5.6, Q5.9, Q5.20, Q5.26 | Yes |
+| 5.2 Threat actors | Q5.1, Q5.6, Q5.7, Q5.27 | Yes |
+| 5.3 Attack surfaces | Q5.1, Q5.5, Q5.8, Q5.11, Q5.25 | Yes |
+| 5.4 Trust boundaries | Q5.2, Q5.12, Q5.21 | Yes |
+| 5.5 Abuse cases | Q5.1, Q5.3, Q5.4, Q5.16 | Yes |
+| 5.6 Security controls | Q5.2–Q5.11, Q5.13–Q5.28 | Yes |
+| 5.7 Residual risks | Q5.3, Q5.4, Q5.15, Q5.21 | Yes |
+| 5.8 Security test cases | Q5.2–Q5.12, Q5.13–Q5.28 | Yes |
