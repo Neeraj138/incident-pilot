@@ -2,7 +2,7 @@
 
 [Requirements](layer-4.md) · [Threat model](layer-5.md) · [Scope](layer-2.md) · [Incident catalog](layer-3.md)
 
-**Progress** — 26 of 39 questions covered by earlier decisions. The component names and partial diagrams below summarize those decisions. No new deployment topology or vendor selection is implied.
+**Progress** — 27 of 39 questions covered. Section A is complete. Physical placement is provisional.
 
 ## Conversation log
 
@@ -12,6 +12,7 @@ G = ChatGPT. These are carried-forward answers from the cited discussions. Neera
 |---|---|---|---|
 | Q6.1–Q6.4 | G · FR-001–004, NFR-002, 004, 005, 007, 013–014 | Short intake request followed by queued investigation | 6.2, 6.6 |
 | Q6.5–Q6.7 | G · Q2.9–10 | Modular monolith for a single pilot service | 6.5, 6.8 |
+| Q6.8 | G · This chat | Separate API and worker entry points in one release, connected through the queue | 6.2, 6.5 |
 | Q6.9–Q6.11 | G · FR-001–003, 014–015, NFR-002–003 | Separate intake, incident history and resumable progress | 6.6 |
 | Q6.12–Q6.15 | G · FR-004–008, NFR-012, Q3.32 | Separate inference, knowledge retrieval, evidence gathering and diagnosis | 6.3, 6.6 |
 | Q6.17–Q6.20 | G · FR-010–013, Q5.18–19 | Isolated testing, human approval and deployment, independent verification | 6.6, 6.7 |
@@ -25,9 +26,11 @@ G = ChatGPT. These are carried-forward answers from the cited discussions. Neera
 
 The pilot investigates synthetic HTTP 500 incidents for one cloud-hosted web application. An engineer or existing monitor submits an incident. Responders receive evidence and recommendations through the ticket. External systems retain deployment authority. Complete the overall view after the remaining boundaries are settled.
 
-### 6.2 Container and process diagram · Q6.1–Q6.4
+### 6.2 Container and process diagram · Q6.1–Q6.4, Q6.8
 
-Logical flow only. Process packaging (Q6.8), concrete dependencies (Q6.35) and the deployment legend (Q6.38) remain open.
+**Q6.8** — Build once from a shared codebase. Start the intake API and queue consumer using separate entry points under independent supervision. Both import the same domain rules, event schemas and persistence contracts. Pass an investigation ID through the queue and load state from durable storage. Restarting the API need not restart a worker.
+
+**Provisional MVP layout** — One API process and one worker process with two asynchronous investigation slots on the same host. Neeraj138 will test two overlapping investigations and a worker restart while measuring intake latency and checkpoint recovery. A host failure can still stop both. Untrusted code runs in the separate restricted sandbox.
 
 ```mermaid
 flowchart LR
@@ -70,9 +73,11 @@ Part C decisions and the candidate stack review wait until A and B are complete.
 - **Q6.31** Evaluate the metric collection, dashboard and distributed tracing candidates discussed in Q3.28–30. Reuse existing monitoring where possible. Prior examples do not establish vendor approval.
 - **Q6.33** Defer cluster orchestration, separate services, self-managed accelerators and a bespoke dashboard. See 6.8 for reconsideration criteria.
 
-### 6.5 Architecture decision records · Q6.5–Q6.7
+### 6.5 Architecture decision records · Q6.5–Q6.8
 
 **ADR-001 · Accepted in Q2.10 — Modular monolith.** Keep one application codebase with explicit module interfaces and a common release. This lets a solo developer test and release changes together. Independent scaling is limited. Revisit if measured contention or release dependencies justify extracting a component. The shared codebase does not remove isolation requirements.
+
+**ADR-002 · Q6.8 — Separate runtime roles.** Use independently started processes sharing a release. This avoids tying long jobs to the request process. A worker can move to another host later if contention or availability warrants it.
 
 ### 6.6 Component ownership · Q6.1–Q6.4, Q6.9–Q6.15, Q6.17–Q6.20, Q6.22
 
@@ -112,7 +117,6 @@ Independent services add network failures, version coordination, deployment over
 
 ## Remaining work
 
-- **A** — Q6.8, separate runtime roles within one codebase.
 - **B** — Q6.16, independent diagnosis review. Q6.21, large artifact storage.
 - **C** — Q6.23–27, Q6.29 and Q6.32. Complete all 14 candidate ADRs after A and B, including the previously discussed candidates.
 - **D** — Q6.34, Q6.35 and Q6.38. Complete the architecture views after the remaining decisions.
