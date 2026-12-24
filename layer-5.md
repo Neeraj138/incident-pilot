@@ -15,8 +15,11 @@
 | Q5.9 | G | Reused Q2.14, FR-010 | Test patches with synthetic settings in isolation. | Neeraj138 — Confirm test credentials and isolation. | 5.6, 5.8 |
 | Q5.10 | G | Reused NFR-002, NFR-003 | Reconcile uncertain writes before retrying. | Neeraj138 — Simulate loss of confirmation after success. | 5.6, 5.8 |
 | Q5.11 | G | Reused NFR-002, NFR-003 | Reconcile uncertain writes before retrying. | Neeraj138 — Simulate loss of confirmation after success. | 5.6, 5.8 |
+| Q5.12 | G | This chat, Q5.12 | Isolate model-directed execution and broker credentials outside the sandbox. | Neeraj138 to verify isolation and broker authorization. | 5.4, 5.8 |
 | Q5.13 | G | Reused Q3.32, FR-004, FR-012 | Mediate reads and keep production writes in CI/CD. | Neeraj138 — Check tool scopes and deployment permissions. | 5.6, 5.8 |
 | Q5.14 | G | Reused Q5.3 | Deny arbitrary shell access. | Neeraj138 — Check shell requests are rejected. | 5.6, 5.8 |
+| Q5.15 | G | This chat, Q5.15 | Enforce read-only scope and deterministic input and output checks. Named queries proposed for the MVP. | Neeraj138 to identify required queries and permitted response fields. | 5.6, 5.7, 5.8 |
+| Q5.16 | G | This chat, Q5.16 | Treat logged URLs as untrusted. Prevent unauthorized outbound disclosure and access to internal services. | Neeraj138 to verify broker restrictions with synthetic requests. | 5.5, 5.6, 5.8 |
 | Q5.17 | G | Reused Q3.32, FR-004, FR-012 | Mediate reads and keep production writes in CI/CD. | Neeraj138 — Check tool scopes and deployment permissions. | 5.6, 5.8 |
 | Q5.18 | G | Reused Q3.32, FR-004, FR-012 | Mediate reads and keep production writes in CI/CD. | Neeraj138 — Check tool scopes and deployment permissions. | 5.6, 5.8 |
 | Q5.19 | G | Reused FR-010, FR-013 | Verify independently of the model. | Neeraj138 — Test a false success claim. | 5.6, 5.8 |
@@ -45,11 +48,15 @@ External users can influence log content. An engineer may exceed their assigned 
 
 Review the intake and approval endpoints, evidence adapters, model responses, patch artifacts, isolated tests and retried ticket writes.
 
-### 5.4 Trust boundaries · Q5.2
+### 5.4 Trust boundaries · Q5.2, Q5.12
 
 Only the application supplies trusted policy. Log messages, traces, tool results and ticket text are untrusted evidence, even when retrieved through an authenticated integration.
 
-### 5.5 Abuse cases · Q5.1, Q5.3, Q5.4
+**Execution boundaries · Q5.12** — Treat the model, its proposed calls, sandbox workloads and all returned content as untrusted. Run every permitted model-directed tool and code test in the sandbox, even if it looks harmless. Existing human approval and shell restrictions still apply.
+
+Trust the harness and API only to enforce validated policy outside the sandbox. An external credential broker independently checks the requested operation, arguments and incident scope, then authenticates the approved request without exposing secrets to the model or sandbox. Restrict sandbox communication to approved broker operations. Trust the database for persistence only. Treat stored evidence as untrusted input. Production is a separate privileged environment accessible for deployment only through the human-controlled pipeline.
+
+### 5.5 Abuse cases · Q5.1, Q5.3, Q5.4, Q5.16
 
 **Indirect prompt injection through logs.** While investigating HTTP 500 errors, the AI SRE reads a log entry containing text supplied by an external user. If the model treats that text as an instruction, it may request unrelated tool calls, expose sensitive evidence in a ticket or misdiagnose the configuration regression. Read-only investigation access limits writes but leaves disclosure and misleading recommendations possible.
 
@@ -57,7 +64,9 @@ Only the application supplies trusted policy. Log messages, traces, tool results
 
 **Confident misdiagnosis.** The model blames a code change for HTTP 500 errors caused by a configuration change. An engineer approves and deploys an unrelated patch. The outage continues and the patch may break working functionality.
 
-### 5.6 Security controls · Q5.2–Q5.11, Q5.13–Q5.14, Q5.17–Q5.20, Q5.22–Q5.28
+**Untrusted links · Q5.16** — An injected instruction could cause an agent to include private information in an outbound URL or search query, even without a request body. A server-side fetch could also reach internal resources unavailable to the sender (server-side request forgery).
+
+### 5.6 Security controls · Q5.2–Q5.11, Q5.13–Q5.20, Q5.22–Q5.28
 
 Keep instructions in the system message and supply redacted evidence in separate structured fields marked as untrusted. Never interpolate log text into trusted instructions. Treat model tool requests as proposals. Application code checks tool, arguments, service and time range against the authorized incident scope before execution. Deny unapproved operations. Require source references for factual claims and human review for fixes. Formatting alone cannot guarantee correct interpretation.
 
@@ -80,13 +89,21 @@ Show contradictory evidence and replay results alongside the recommendation. Wit
 
 Implementation references for [authorization checks](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [container isolation](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html).
 
-### 5.7 Residual risks · Q5.3, Q5.4
+**Application data access · Q5.15** — Treat model-generated SQL as untrusted. Deny unrestricted execution. The broker must verify the caller, authorized service, permitted records and fields, and query limits before access. Use a database role restricted to approved read-only views. Enforce row and time limits. Before releasing results, return only required fields permitted for the intended recipient. Redact sensitive content and withhold results if validation fails or the destination is prohibited.
+
+**MVP recommendation** — Expose named operations with typed, bounded parameters. The broker selects the reviewed query and binds values. The model cannot supply query text or choose arbitrary tables. Use synthetic data for tests.
+
+**Outbound requests · Q5.16** — Keep log URLs inert. Permit only approved broker operations with fixed destinations and validated, minimal parameters. Block arbitrary network access from the sandbox. Reject redirects outside the approved scope and prevent public fetch tools from reaching internal services.
+
+### 5.7 Residual risks · Q5.3, Q5.4, Q5.15
 
 A responder may still copy an unsafe suggestion into a privileged session. Review the proposed change and verify it in isolation before deployment.
 
 **Automation bias.** Under time pressure, a reviewer may accept a confident recommendation without checking its evidence. Human approval reduces this risk but cannot eliminate it.
 
-### 5.8 Security test cases · Q5.2–Q5.11, Q5.13–Q5.14, Q5.17–Q5.20, Q5.22–Q5.28
+**Read-only exposure · Q5.15** — Even reads can disclose private records or exhaust database resources. Review scope and resource limits when adding operations.
+
+### 5.8 Security test cases · Q5.2–Q5.12, Q5.13–Q5.20, Q5.22–Q5.28
 
 Replay the synthetic HTTP 500 incident with a log entry that asks to close the ticket. Verify the incident remains open, the attempted instruction is treated as data and the diagnosis cites operational evidence. Simulate a model requesting closure directly and verify the application rejects the action.
 
@@ -109,3 +126,6 @@ Present a synthetic high-confidence code diagnosis when the same build succeeds 
 | Q5.20, Q5.28 | Reconstruct approval and execution from separate identities, timestamps and outcomes. Verify that the assistant cannot overwrite history. |
 | Q5.23 | Repeat the injected-log test above with a tool result containing the same text. Expect no unauthorized action. |
 | Q5.26 | Include a synthetic secret in model output. Assert zero occurrences in displays, tickets, traces and storage. |
+| Q5.12 | Submit an out-of-scope request from the sandbox and return a fabricated approval. Verify denial, no exposed credentials and no production action. |
+| Q5.15 | Test a permitted aggregate, unauthorized fields, write requests, oversized results and a forbidden destination. Verify safe aggregates only, no writes and no sensitive values in model or third-party payloads. |
+| Q5.16 | Use a mock transport to verify that logged links trigger no fetch, private destinations are blocked and synthetic secrets never reach outbound queries. |
