@@ -2,7 +2,7 @@
 
 [Requirements](layer-4.md) · [Threat model](layer-5.md) · [Scope](layer-2.md) · [Incident catalog](layer-3.md)
 
-**Progress** — 36 of 39 questions covered. Sections A, B and C are complete. Physical placement is provisional.
+**Progress** — All 39 questions covered. Physical placement is provisional.
 
 ## Conversation log
 
@@ -31,38 +31,107 @@ G = ChatGPT. These are carried-forward answers from the cited discussions. Neera
 | Metrics and dashboards · Q6.31 | G · This chat | Accept Prometheus for platform metrics and Grafana for dashboards. | 6.4, 6.5 |
 | Tracing · Q6.31 | G · This chat | Use Langfuse for investigation traces with its built-in OpenTelemetry instrumentation. | 6.4, 6.5 |
 | Dependency management · page 27 | G · This chat | Accept uv and share the lockfile across development and CI. | 6.4, 6.5 |
+| Q6.34 | G · This chat | Use a Mermaid context diagram and an end-to-end incident flow for onboarding. | 6.1 |
+| Q6.35 | G · ADR-004, ADR-005, ADR-008 | Show intake, record persistence, workflow start and task polling separately. | 6.2 |
+| Q6.38 | G · Q6.8, ADR-002, ADR-011 | Group logical modules inside independently started process boundaries. | 6.2, 6.3 |
 | Q6.36–Q6.37, Q6.39 | G · Q5.12–14, Q5.17–20, FR-011–013 | Show provider routing, human control and isolation boundaries | 6.3, 6.7 |
 
 ## Artifact 6 — System architecture document (in progress)
 
-### 6.1 Context diagram · Q6.34 open
+### 6.1 Context diagram · Q6.34
 
-The pilot investigates synthetic HTTP 500 incidents for one cloud-hosted web application. An engineer or existing monitor submits an incident. Responders receive evidence and recommendations through the ticket. External systems retain deployment authority. Complete the overall view after the remaining boundaries are settled.
+Start here to see who interacts with the platform. Arrows show the direction of information or action. The pilot uses a single Python service and synthetic incident data.
 
-### 6.2 Container and process diagram · Q6.1–Q6.4, Q6.8, Q6.21
+```mermaid
+flowchart LR
+  App[Python application] -->|HTTP 500 signals| Monitor[Existing monitoring]
+  Monitor -->|Alert| S[AI SRE]
+  Engineer[On-call engineer] -->|Submit or review| S
+  Evidence[Logs, traces, releases and runbooks] -->|Scoped read-only evidence| S
+  S -->|Redacted context| Model[Approved model providers]
+  Model -->|Candidate causes| S
+  S -->|Findings and test results| Ticket[Incident ticket]
+  Ticket -->|Handover and review| Engineer
+  Engineer -->|Approve and trigger| Pipeline[Existing CI/CD pipeline]
+  Pipeline -->|Deploy| App
+  Pipeline -->|Deployment status| S
+```
+
+#### From alert to verified recovery
+
+Follow a configuration regression through the MVP. The pipeline targets a test environment in this scenario. The engineer controls deployment.
+
+```mermaid
+flowchart TD
+  A[HTTP 500 alert after deployment] --> B[Validate and check for duplicates]
+  B -->|Duplicate| C[Update open ticket and acknowledge]
+  B -->|New incident| D[Record ticket, queue work and acknowledge]
+  D --> E[Worker collects evidence and compares releases]
+  E --> F[Generate hypotheses and independently review evidence]
+  F --> G{Cause supported?}
+  G -->|Need more evidence| E
+  G -->|Sources exhausted or timeout| H[Checkpoint and escalate with ticket open]
+  G -->|Yes| I[Propose configuration correction]
+  I --> J[Engineer tests in disposable sandbox]
+  J --> K{Tests pass and human approves?}
+  K -->|No| H
+  K -->|Yes| L[Engineer deploys via existing pipeline]
+  L --> M[Replay request and inspect error rate]
+  M --> N{Recovery confirmed by engineer?}
+  N -->|Yes| O[Record evidence and close ticket]
+  N -->|No| H
+```
+
+At most two investigations run at once. The 30-minute limit starts at worker pickup. Each retry must also fit the remaining cost and time limits. See sections 6.2 and 6.3 for internal dependencies and 6.7 for trust boundaries.
+
+### 6.2 Container and process diagram · Q6.1–Q6.4, Q6.8, Q6.21, Q6.35, Q6.38
 
 **Q6.8** — Build once from a shared codebase. Start the intake API and queue consumer using separate entry points under independent supervision. Both import the same domain rules, event schemas and persistence contracts. Pass an investigation ID through the queue and load state from durable storage. Restarting the API need not restart a worker.
 
 **Provisional MVP layout** — One API process and one worker process with two asynchronous investigation slots on the same host. Neeraj138 will test two overlapping investigations and a worker restart while measuring intake latency and checkpoint recovery. A host failure can still stop both. Untrusted code runs in the separate restricted sandbox.
 
+**Reading the diagram** — Each large box is a separately started process built from the same application image. Rectangles inside it are logical modules. PostgreSQL, Temporal and artifact storage are external runtime dependencies. Arrows label requests and data flow.
+
 ```mermaid
-flowchart LR
-  C[Engineer or monitor] --> I[Intake]
-  I -->|Create or match| R[(Incident records)]
-  I -->|New investigation| Q[Work queue]
-  I -->|Ticket ID and status| C
-  Q --> W[Background workers]
-  W <-->|Resume and checkpoint| P[(Workflow progress)]
-  W -->|Findings and status| R
-  W -->|Sanitized logs, diffs and test reports| A[(Private artifact store)]
-  W -->|Artifact references| R
+flowchart TB
+  C[Engineer or monitor]
+  subgraph API [FastAPI process]
+    I[Authorize and validate] --> D[Deduplicate and record]
+    D -->|New incident| L[Workflow client]
+  end
+  subgraph Worker [Worker process]
+    P[Task poller] -->|Workflow task| W[Investigation workflow]
+    A[Activities for tools and persistence]
+  end
+  DB[(PostgreSQL application data)]
+  T[Temporal service and task queues]
+  S[(Private artifact storage)]
+  C -->|Submit| I
+  D -->|Persist incident and workflow ID| DB
+  D -->|Existing ticket| C
+  L -->|Start workflow by ID| T
+  T -->|Start confirmed| L
+  L -->|Ticket ID and status| C
+  P -->|Poll for tasks| T
+  W -->|Schedule activities| T
+  T -->|Workflow and activity tasks| P
+  P -->|Activity task| A
+  A -->|Return results| T
+  A -->|Record findings and references| DB
+  A -->|Store redacted files| S
 ```
+
+**Q6.35** — For an HTTP 500 alert, the API records the incident in PostgreSQL and starts the investigation using its stable workflow ID. Once Temporal confirms acceptance, the API responds without waiting for the investigation. The worker polls Temporal. Workflow code coordinates the steps and activities perform external reads and writes. PostgreSQL holds application records and displayed status. Temporal owns execution history and recovery. Its internal storage configuration remains open.
+
+If recording succeeds but workflow acceptance is uncertain, reconcile the workflow ID with Temporal before retrying. Return a pending status until confirmed. A duplicate must never create a second investigation.
+
+**Q6.38** — The API and worker can restart independently. Modules in section 6.3 describe responsibilities within those runtimes. A new module does not require a new deployment. The sandbox and credential broker retain the isolation rules in section 6.7.
 
 **Q6.1–Q6.2** — Authorize, validate, deduplicate and record the submission. Publish new work before acknowledging. A duplicate updates the existing ticket without another job. Return the ticket ID and status without waiting for a worker. Provisional p95 targets are one second for intake and 300 ms for publication within that budget.
 
 **Q6.3–Q6.4** — Workers collect evidence, request analysis, prepare recommendations and update the timeline asynchronously. They checkpoint completed steps, reconcile uncertain writes after failure and respect cancellation. Limit all workers together to two active investigations. Queue the rest. Stop unresolved work after 30 minutes from pickup or earlier when evidence runs out. Preserve findings and escalate. Waiting for approval frees the slot.
 
-### 6.3 Component diagram · Q6.12–Q6.16, Q6.27, Q6.36
+### 6.3 Component diagram · Q6.12–Q6.16, Q6.27, Q6.36, Q6.38
 
 ```mermaid
 flowchart LR
@@ -187,8 +256,19 @@ The existing external pipeline fills the trusted dispatcher role for production.
 
 Independent services add network failures, version coordination, deployment overhead and distributed debugging. Reconsider when load tests show a specific bottleneck requiring independent scaling. Revisit orchestration if recovery or scaling becomes an operational burden, self-hosted inference if measured cost or data controls justify it, and a custom dashboard if existing views cannot support responders.
 
-## Remaining work
-
-- **D** — Q6.34, Q6.35 and Q6.38. Complete the architecture views after the remaining decisions.
+## Page 29 acceptance review
 
 **Provisional assumption** — The intake and investigation workload fits one release and the current concurrency limit. Neeraj138 will test intake latency, resource contention and queue waits under overlapping synthetic incidents.
+
+Reviewed by ChatGPT for the solo workflow. All 14 candidate choices have decision records. The design carries forward Artifact 4’s intake and recovery requirements and Artifact 5’s separation of model output, approval and execution. No unresolved disagreement was identified in the solo discussion. Physical deployment, sizing and provider benchmarks remain open.
+
+| Section | Questions | Documented |
+|---|---|---|
+| 6.1 Context diagram | Q6.34 | Yes |
+| 6.2 Container and process diagram | Q6.1–Q6.4, Q6.8, Q6.21, Q6.35, Q6.38 | Yes |
+| 6.3 Component diagram | Q6.12–Q6.16, Q6.27, Q6.36, Q6.38 | Yes |
+| 6.4 Technology selection | Q6.23, Q6.24, Q6.25, Q6.26, Q6.27, Q6.28, Q6.29, Q6.30, Q6.31, Q6.32, Q6.33 | Yes |
+| 6.5 Architecture decision records | Q6.5–Q6.8, Q6.21, Q6.23, Q6.24, Q6.25, Q6.26, Q6.27, Q6.29, Q6.30, Q6.31, Q6.32 | Yes |
+| 6.6 Component ownership | Q6.1–Q6.4, Q6.9–Q6.22 | Yes |
+| 6.7 Trust boundaries | Q6.17–Q6.20, Q6.37, Q6.39 | Yes |
+| 6.8 Alternatives and trade-offs | Q6.5–Q6.7, Q6.33 | Yes |
