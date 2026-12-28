@@ -2,7 +2,7 @@
 
 [Requirements](layer-4.md) · [Threat model](layer-5.md) · [Scope](layer-2.md) · [Incident catalog](layer-3.md)
 
-**Progress** — 29 of 39 questions covered. Sections A and B are complete. Physical placement is provisional.
+**Progress** — 36 of 39 questions covered. Sections A, B and C are complete. Physical placement is provisional.
 
 ## Conversation log
 
@@ -19,7 +19,18 @@ G = ChatGPT. These are carried-forward answers from the cited discussions. Neera
 | Q6.17–Q6.20 | G · FR-010–013, Q5.18–19 | Isolated testing, human approval and deployment, independent verification | 6.6, 6.7 |
 | Q6.21 | G · This chat | Keep large artifacts in private object storage and reference them from incident records and tickets. | 6.2, 6.5, 6.6 |
 | Q6.22 | G · NFR-011, Q3.28–30 | Measure the platform separately from the monitored service | 6.6 |
+| Q6.23 | G · This chat | Accept FastAPI for the backend API based on project lead familiarity. | 6.4, 6.5 |
+| Q6.24 | G · This chat | Accept PostgreSQL for structured records and transactional state. Retain the Q2.21 sizing check. | 6.4, 6.5 |
+| Q6.25 | G · This chat | Share SQLAlchemy models and track Alembic migrations in Git. Test in staging before CI/CD rollout. | 6.4, 6.5 |
+| Q6.26 | G · This chat | Use Temporal for durable investigation workflows and crash recovery. | 6.4, 6.5 |
+| Q6.27 | G · This chat | Use OpenAI API first and OpenRouter as fallback through the shared gateway. | 6.3, 6.4, 6.5 |
 | Q6.28, Q6.30–31, Q6.33 | G · Q2.9–14, Q3.28–32, Q5.12 | Reuse adapter, sandbox and observability decisions. Defer unnecessary infrastructure. | 6.4, 6.8 |
+| Q6.29 | G · This chat | Combine keyword and semantic search for authorized runbooks. | 6.4, 6.5 |
+| Q6.32 | G · This chat | Run the local stack with Docker Compose. | 6.4, 6.5 |
+| Validation · page 27 | G · This chat | Accept Pydantic for API requests, model outputs and tool arguments. | 6.4, 6.5 |
+| Metrics and dashboards · Q6.31 | G · This chat | Accept Prometheus for platform metrics and Grafana for dashboards. | 6.4, 6.5 |
+| Tracing · Q6.31 | G · This chat | Use Langfuse for investigation traces with its built-in OpenTelemetry instrumentation. | 6.4, 6.5 |
+| Dependency management · page 27 | G · This chat | Accept uv and share the lockfile across development and CI. | 6.4, 6.5 |
 | Q6.36–Q6.37, Q6.39 | G · Q5.12–14, Q5.17–20, FR-011–013 | Show provider routing, human control and isolation boundaries | 6.3, 6.7 |
 
 ## Artifact 6 — System architecture document (in progress)
@@ -51,7 +62,7 @@ flowchart LR
 
 **Q6.3–Q6.4** — Workers collect evidence, request analysis, prepare recommendations and update the timeline asynchronously. They checkpoint completed steps, reconcile uncertain writes after failure and respect cancellation. Limit all workers together to two active investigations. Queue the rest. Stop unresolved work after 30 minutes from pickup or earlier when evidence runs out. Preserve findings and escalate. Waiting for approval frees the slot.
 
-### 6.3 Component diagram · Q6.12–Q6.16, Q6.36
+### 6.3 Component diagram · Q6.12–Q6.16, Q6.27, Q6.36
 
 ```mermaid
 flowchart LR
@@ -60,8 +71,8 @@ flowchart LR
   E -->|Sanitized observations| D[Diagnosis]
   K -->|Cited procedures and cases| D
   D -->|Scoped request| G[Model gateway]
-  G --> P[Primary provider]
-  G -->|Bounded fallback| F[Backup provider]
+  G --> P[OpenAI API]
+  G -->|Bounded fallback| F[OpenRouter fallback]
   G -->|Validated response| D
   D -->|Ranked hypotheses| R[Diagnosis reviewer]
   E -->|Source evidence| R
@@ -70,22 +81,73 @@ flowchart LR
 
 The gateway normalizes responses and enforces call, time and spend limits. The model has no authority to grant access. The reviewer checks the original evidence independently of the diagnosis generator.
 
-### 6.4 Technology selection · Prior constraints for Q6.28, Q6.30, Q6.31, Q6.33
+### 6.4 Technology selection · Q6.23, Q6.24, Q6.25, Q6.26, Q6.27, Q6.28, Q6.29, Q6.30, Q6.31, Q6.32, Q6.33
 
-Sections A and B are complete. The candidate stack review is pending.
+| Responsibility | Decision | Record |
+|---|---|---|
+| Backend API | Accept FastAPI | ADR-004 |
+| Validation | Accept Pydantic | ADR-013 |
+| Database | Accept PostgreSQL | ADR-005 |
+| ORM | Accept SQLAlchemy | ADR-006 |
+| Migrations | Accept Alembic | ADR-007 |
+| Workflow engine | Accept Temporal | ADR-008 |
+| Model providers | Replace Claude and Tinker with OpenAI API and OpenRouter | ADR-009 |
+| Retrieval | Replace BM25 alone with BM25 and embeddings | ADR-010 |
+| Execution | Accept restricted sandbox | ADR-012 |
+| Metrics | Accept Prometheus | ADR-014 |
+| Dashboard | Accept Grafana | ADR-015 |
+| Tracing | Accept OpenTelemetry through Langfuse | ADR-016 |
+| Development environment | Accept Docker Compose | ADR-011 |
+| Dependency management | Accept uv | ADR-017 |
 
 - **Q6.28** Expose one inference contract. Provider adapters translate requests, responses, usage and errors while retaining provider identity for audit.
 - **Q6.30** Use disposable isolated execution with synthetic data, restricted network access, no production secrets or host mounts, resource limits and cleanup.
 - **Q6.31** Evaluate the metric collection, dashboard and distributed tracing candidates discussed in Q3.28–30. Reuse existing monitoring where possible. Prior examples do not establish vendor approval.
 - **Q6.33** Defer cluster orchestration, separate services, self-managed accelerators and a bespoke dashboard. See 6.8 for reconsideration criteria.
 
-### 6.5 Architecture decision records · Q6.5–Q6.8, Q6.21
+### 6.5 Architecture decision records · Q6.5–Q6.8, Q6.21, Q6.23, Q6.24, Q6.25, Q6.26, Q6.27, Q6.29, Q6.30, Q6.31, Q6.32
 
 **ADR-001 · Accepted in Q2.10 — Modular monolith.** Keep one application codebase with explicit module interfaces and a common release. This lets a solo developer test and release changes together. Independent scaling is limited. Revisit if measured contention or release dependencies justify extracting a component. The shared codebase does not remove isolation requirements.
 
 **ADR-002 · Q6.8 — Separate runtime roles.** Use independently started processes sharing a release. This avoids tying long jobs to the request process. A worker can move to another host later if contention or availability warrants it.
 
 **ADR-003 · Q6.21 — Private object storage.** Store sanitized large artifacts separately from transactional records. Save the stable artifact ID, incident ID, version and metadata in the database. Link the same artifact from the ticket through an authenticated download route that checks incident permissions on each request. This keeps records small but requires coordinated retention and handling of missing objects. S3 is a candidate. Provider selection remains open.
+
+**ADR-004 · Q6.23 — FastAPI accepted for the backend API.** The solo project lead already knows the framework, reducing ramp-up time. Use it for HTTP endpoints and request validation. Keep domain rules independent of the framework so workers can reuse them. Verify intake latency under load against NFR-013.
+
+**ADR-005 · Q6.24 — PostgreSQL accepted for the MVP.** Use transactions and relational constraints to keep incident records, approvals, workflow IDs, displayed status and artifact references consistent. Large files stay in private object storage. This resolves the selection deferred in Q2.21. Sizing remains open. Before implementation, Neeraj138 will estimate storage from synthetic incidents and retention periods and check hosting costs against the infrastructure budget.
+
+**ADR-006 · Q6.25 — SQLAlchemy accepted for database access.** Share versioned models and database contracts across the API and worker processes. Each process manages its own sessions.
+
+**ADR-007 · Q6.25 — Alembic accepted for schema migrations.** Commit migration scripts alongside the corresponding model changes in Git. Review the scripts and test the upgrade from the previous schema in staging. Check existing records and exercise both API intake and worker resume. Apply the tested revision through one controlled CI/CD migration step after approval. Stop rollout on failure and document a recovery plan for irreversible changes.
+
+**ADR-008 · Q6.26 — Temporal accepted for durable workflows.** Temporal owns investigation execution history, retry scheduling and recovery. PostgreSQL holds incident records and links them to workflow IDs. Use idempotent external actions and reconcile uncertain writes before retrying. Preserve the two-investigation limit and the 30-minute deadline from first pickup across worker failures. Keep the approval window separate.
+
+**Provisional assumption** — Neeraj138 will compare hosting options against the USD 50 monthly infrastructure budget and verify recovery with a worker crash during a synthetic investigation. Hosting remains open.
+
+**ADR-009 · Q6.27 — Replace Claude and Tinker.** Use the OpenAI API first. Route fallback calls through OpenRouter. Keep both behind the common model gateway with the same redaction, authorization, timeout and cost limits. Model IDs and fallback routing remain open.
+
+**Provisional assumption** — An approved OpenRouter route can operate independently of OpenAI. Neeraj138 will test with OpenAI unavailable, check the upstream provider and validate structured output and cost before enabling failover.
+
+**ADR-010 · Q6.29 — Hybrid runbook retrieval.** Use BM25 to match error codes and configuration keys and embedding search to match paraphrased symptoms. Apply the same service and permission filters to both searches, merge and deduplicate ranked results and preserve citations. Embedding provider, index and ranking method remain open.
+
+**Provisional assumption** — Hybrid search improves retrieval enough to justify embedding cost and index maintenance. Neeraj138 will compare it with BM25 alone on synthetic exact-key and paraphrased queries, measuring correct runbook presence in the top three, latency and cost.
+
+**ADR-011 · Q6.32 — Accept Docker Compose for local development.** Run the API and worker as separate containers using one application image with different startup commands. Start them alongside PostgreSQL, Temporal and the synthetic test application with `docker compose up`. Use local test settings and persistent development volumes. External providers can use test doubles. This decision applies only to local development.
+
+**ADR-012 · Q6.30 — Accept restricted sandbox.** Carry forward Q2.14 and Q5.25. Run generated patches only in a disposable restricted environment without host mounts, management sockets or production credentials. Compose starts the local stack but does not itself enforce the sandbox policy.
+
+**ADR-013 · Q6.23 and page 27 — Accept Pydantic for validation.** Define shared schemas for FastAPI inputs, structured model responses and tool arguments. Reject malformed input before use and apply the existing retry policy to invalid model responses. Schema validation checks structure and constraints. The harness separately enforces permissions and evidence checks.
+
+**ADR-014 · Q6.31 — Accept Prometheus for metrics.** Collect API latency, investigation duration, queue depth, worker health, model latency and token usage for the AI SRE. Use bounded labels and keep incident IDs and customer data out of metric labels. Existing application monitors continue to trigger incidents.
+
+**ADR-015 · Q6.31 — Accept Grafana for dashboards.** Query Prometheus for platform health and performance trends. Reuse existing dashboard capabilities to avoid maintaining a custom MVP dashboard. Restrict access by role.
+
+**ADR-016 · Q6.31 — Accept OpenTelemetry through the Langfuse SDK.** Use Langfuse as the investigation trace backend and viewer. Instrument model and tool calls, retries and evidence retrieval. Propagate trace context across the API and worker boundary and explicitly include required non-model spans. Redact sensitive fields before export. Keep infrastructure metrics in Prometheus and Grafana. Hosting remains open.
+
+**Provisional assumption** — Neeraj138 will replay a synthetic incident with a retry and verify the linked timeline, redaction and cost before enabling exports. See [Langfuse span filtering](https://langfuse.com/faq/all/existing-otel-setup).
+
+**ADR-017 · Page 27 — Accept uv for Python dependency management.** Keep project dependencies in `pyproject.toml` and version `uv.lock` in Git. Use the same lockfile for local development, CI and the shared API and worker image to reduce dependency drift. Review lockfile changes alongside dependency updates.
 
 ### 6.6 Component ownership · Q6.1–Q6.4, Q6.9–Q6.22
 
@@ -127,7 +189,6 @@ Independent services add network failures, version coordination, deployment over
 
 ## Remaining work
 
-- **C** — Q6.23–27, Q6.29 and Q6.32. Complete all 14 candidate ADRs after A and B, including the previously discussed candidates.
 - **D** — Q6.34, Q6.35 and Q6.38. Complete the architecture views after the remaining decisions.
 
 **Provisional assumption** — The intake and investigation workload fits one release and the current concurrency limit. Neeraj138 will test intake latency, resource contention and queue waits under overlapping synthetic incidents.
